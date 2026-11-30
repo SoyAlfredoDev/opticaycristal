@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS oc_client_user (
  "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now(),
  "firstName" text NOT NULL, "lastName" text NOT NULL,
  "rutCipher" text NOT NULL, "rutHash" text NOT NULL UNIQUE, "whatsappCipher" text NOT NULL,
+  "referredBy" text REFERENCES oc_client_user(id) ON DELETE SET NULL CHECK("referredBy" <> id),
  category text NOT NULL DEFAULT 'start' REFERENCES oc_client_tiers(code),
  "identityVerified" boolean NOT NULL DEFAULT false, "whatsappVerified" boolean NOT NULL DEFAULT false,
  "privacyVersion" text NOT NULL DEFAULT '2026-10-28'

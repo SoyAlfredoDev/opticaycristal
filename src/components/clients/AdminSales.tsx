@@ -57,10 +57,14 @@ export function AdminSales({initialProducts,contractReady=true,tiers=[],canChang
  const products=initialProducts;
  const [customer,setCustomer]=useState<SaleCustomer|null>(null),[quote,setQuote]=useState<SaleQuote|null>(null);
  const [overrideOpen,setOverrideOpen]=useState(false),[overrideDraft,setOverrideDraft]=useState(""),[creditOverrideReason,setCreditOverrideReason]=useState("");
+ const [referralDraft,setReferralDraft]=useState(0);
  const [productId,setProductId]=useState(""),[quantity,setQuantity]=useState(1),[total,setTotal]=useState(0),[credit,setCredit]=useState(0),[count,setCount]=useState(1),[date,setDate]=useState("");
  const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[error,setError]=useState("");
  const quoteSequence=useRef(0),key=useRef(""),pending=useRef<Record<string,unknown>|null>(null),inFlight=useRef(false);
- function invalidate(){quoteSequence.current++;setQuote(null);key.current="";setCreditOverrideReason("");setOverrideDraft("");setOverrideOpen(false);}
+ const referralRedemption = quote?.referralRedemption ?? 0;
+ const maxRedemption = Math.min(total, quote?.referralBalance ?? 0);
+ const referralChanged = referralDraft !== referralRedemption;
+ function invalidate(){quoteSequence.current++;setQuote(null);key.current="";setCreditOverrideReason("");setOverrideDraft("");setOverrideOpen(false);setReferralDraft(0);}
  let schedule:{number:number;dueDate:string;amount:number}[]=[];
  try{if(credit&&date)schedule=monthlyInstallments(credit,count,date);}catch{}
  function changeLookupDocument(document: DocumentFields) {
@@ -89,20 +93,23 @@ export function AdminSales({initialProducts,contractReady=true,tiers=[],canChang
    } catch (error) { setError((error as Error).message); }
    finally { setBusy(false); }
  }
- async function calculate(reason?:string){
+ async function calculate(reason?:string, redemption = referralRedemption){
    const normalized=reason?.trim().replace(/\s+/g," ");
    if(reason!==undefined&&(!normalized||normalized.length<5||normalized.length>500)){setError("Escribe un motivo de 5 a 500 caracteres.");return;}
    const sequence=++quoteSequence.current;setBusy(true);setError("");
    try{
-     const result=await salesAction({action:"quote",customerId:customer?.id,productId,quantity,total,pricingPolicy:"category",...(normalized?{creditOverrideReason:normalized}:{})});
+     const result=await salesAction({action:"quote",customerId:customer?.id,productId,quantity,total,pricingPolicy:"category",showReferralBalance:true,referralRedemption:redemption,...(normalized?{creditOverrideReason:normalized}:{})});
      if(sequence!==quoteSequence.current)return;
-     setQuote(result.quote);setCredit(result.quote.maximumCredit);setCount(result.quote.maxInstallments);
+     setQuote(result.quote);
+     setReferralDraft(result.quote.referralRedemption ?? 0);
+     setCredit(redemption === referralRedemption ? result.quote.maximumCredit : Math.min(credit, result.quote.maximumCredit));
+     setCount(redemption === referralRedemption ? result.quote.maxInstallments : Math.min(count, result.quote.maxInstallments));
      if(result.quote.maximumCredit>0)setDate(current=>current||suggestedFirstDueDate());
      setCreditOverrideReason(normalized||"");setOverrideOpen(false);setStep(3);key.current=crypto.randomUUID();
    }catch(error){if(sequence===quoteSequence.current)setError((error as Error).message);}
    finally{setBusy(false);}
  }
- async function create(){if(inFlight.current||!quote)return;inFlight.current=true;pending.current??={action:"create",...(creditOverrideReason?{creditOverrideReason}:{}),customerId:customer?.id,productId,quantity,total,pricingPolicy:"category",credit,installmentCount:credit?count:0,firstDueDate:credit?date:"",identityChecked:true,depositReceived:true,conditionsReviewed:true,requestKey:key.current};setBusy(true);setLocked(true);setError("");try{const result=await durableAction(pending.current);setCompleted({id:result.id,credit:Number(pending.current.credit),controlNumber:result.controlNumber});setConfirmation(false);}catch(e){setError((e as Error).message);if(e instanceof SalesRequestError&&e.status<500){pending.current=null;setLocked(false);key.current=crypto.randomUUID();}}finally{inFlight.current=false;setBusy(false);}}
+ async function create(){if(inFlight.current||!quote)return;inFlight.current=true;pending.current??={action:"create",...(creditOverrideReason?{creditOverrideReason}:{}),...(referralRedemption?{referralRedemption}:{}),customerId:customer?.id,productId,quantity,total,pricingPolicy:"category",credit,installmentCount:credit?count:0,firstDueDate:credit?date:"",identityChecked:true,depositReceived:true,conditionsReviewed:true,requestKey:key.current};setBusy(true);setLocked(true);setError("");try{const result=await durableAction(pending.current);setCompleted({id:result.id,credit:Number(pending.current.credit),controlNumber:result.controlNumber});setConfirmation(false);}catch(e){setError((e as Error).message);if(e instanceof SalesRequestError&&e.status<500){pending.current=null;setLocked(false);key.current=crypto.randomUUID();}}finally{inFlight.current=false;setBusy(false);}}
  async function download(){if(!completed||downloading)return;setDownloading(true);setError("");try{const r=await fetch(`/api/admin/clientes/ventas/${completed.id}/compromiso/pdf`,{cache:"no-store"});if(!r.ok){const b=await r.json();throw new Error(b.error||"No pudimos descargar el documento.");}const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="compromiso-de-pago.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError((e as Error).message);}finally{setDownloading(false);}}
  function reset(){setCreating(false);setLookupDocument(blankDocument);pending.current=null;key.current="";setCompleted(null);setCustomer(null);setProductId("");setQuantity(1);setTotal(0);setCredit(0);setDate("");setLocked(false);setStep(1);setError("");invalidate();}
  function updateCustomerLevel(settings: CategorySettings) {
@@ -234,14 +241,28 @@ export function AdminSales({initialProducts,contractReady=true,tiers=[],canChang
    {credit>0&&!contractReady&&<p role="status" className={styles.error}>Falta configurar la firma del representante. <Link href="/admin/clientes/compromisos">Configurar compromiso</Link>.</p>}
    <form className={wizard.calculationForm} onSubmit={event=>{
      event.preventDefault();
+     if(referralChanged)return;
      if(locked)void create();else{setError("");setConfirmation(true);}
    }}>
      <div className={wizard.amounts}>
        <div><span>Total con IVA</span><strong>{clp(quote.total)}</strong></div>
-       <div><span>{credit?"Pie":"Contado"}</span><strong>{clp(total-credit)}</strong></div>
+       <div><span>{credit?"Pie":"Contado"}</span><strong>{clp(quote.total-credit)}</strong></div>
        <div><span>Crédito</span><strong>{clp(credit)}</strong></div>
      </div>
      <p className={wizard.calculationMeta}>Neto {clp(quote.net)} · IVA {clp(quote.vat)}</p>
+     {(maxRedemption > 0 || referralRedemption > 0) && <div className={wizard.creditOverride}>
+       <strong>Saldo de referidos disponible {clp(quote.referralBalance ?? 0)}</strong>
+       <div className={wizard.paymentFields}>
+         <label className={styles.field}>Saldo a usar en esta compra
+           <input className={styles.input} type="number" min={0} max={maxRedemption} step={1}
+             value={referralDraft} onChange={event=>setReferralDraft(Number(event.target.value))} disabled={disabled} />
+         </label>
+         <button type="button" className={wizard.secondary}
+           disabled={disabled || !referralChanged || !Number.isSafeInteger(referralDraft) || referralDraft < 0 || referralDraft > maxRedemption}
+           onClick={()=>void calculate(undefined,referralDraft)}>Aplicar saldo</button>
+       </div>
+       {referralRedemption > 0 && <p role="status">Saldo aplicado {clp(referralRedemption)} sobre {clp(total)}.</p>}
+     </div>}
      {quote.reason&&<p className={wizard.calculationReason}>{quote.reason}</p>}
      <div className={wizard.paymentFields}>
        <label className={styles.field}>Monto a crédito (0 para contado)
@@ -292,11 +313,11 @@ export function AdminSales({initialProducts,contractReady=true,tiers=[],canChang
      </div>
      <div className={wizard.calculationActions}>
        <button className={wizard.secondary} type="button" disabled={disabled} onClick={()=>{setStep(2);invalidate();}}>Volver</button>
-       <button className={wizard.primary} disabled={busy||overrideOpen||Boolean(credit&&!schedule.length)}>
+       <button className={wizard.primary} disabled={busy||overrideOpen||referralChanged||Boolean(credit&&!schedule.length)}>
          {busy?"Registrando…":locked?"Reintentar con los mismos datos":"Registrar venta"}
        </button>
      </div>
    </form>
  </section>}
- </>}<SaleConfirmation contractReady={contractReady} open={confirmation} busy={busy} error={error} credit={credit} payment={total-credit} emailVerified={Boolean(customer?.emailVerified)} onCancel={()=>setConfirmation(false)} onConfirm={()=>void create()}/></>;
+ </>}<SaleConfirmation contractReady={contractReady} open={confirmation} busy={busy} error={error} credit={credit} payment={(quote?.total??total)-credit} emailVerified={Boolean(customer?.emailVerified)} onCancel={()=>setConfirmation(false)} onConfirm={()=>void create()}/></>;
 }

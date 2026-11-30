@@ -1,5 +1,6 @@
 import { hashPassword } from "better-auth/crypto";
 import { registrationExists, registrationWelcome } from "@/lib/clients/registration";
+import { findReferrer } from "@/lib/clients/referrals";
 import { clientAuth } from "@/lib/clients/auth";
 import { allowClientRegistration, privateJson, readClientBody, sameClientOrigin } from "@/lib/clients/http";
 import { clientFingerprint, protectClientValue } from "@/lib/clients/privacy";
@@ -15,10 +16,13 @@ export async function POST(request: Request) {
   const rutHash = clientFingerprint(data.rut, "rut");
   try {
     if (!await allowClientRegistration(request, data.email)) return privateJson({ error: "Demasiados intentos. Inténtalo más tarde." }, 429);
+    const referredBy = data.referralCode ? await findReferrer(data.referralCode) : null;
+    if (data.referralCode && !referredBy) return privateJson({ error: "El código de referido no existe. Revísalo o deja el campo vacío." }, 400);
     if (await registrationExists(data.email, rutHash)) { await hashPassword(data.password); return await neutral(); }
     const response = await clientAuth().api.signUpEmail({ body: {
       name: `${data.firstName} ${data.lastName}`, email: data.email, password: data.password,
       firstName: data.firstName, lastName: data.lastName, rutCipher: protectClientValue(data.rut, "rut"), rutHash, whatsappCipher: protectClientValue(data.whatsapp, "whatsapp"),
+      ...(referredBy ? { referredBy } : {}),
       callbackURL: "/mi-cuenta/perfil?correo=verificado",
     }, asResponse: true });
     if (!response.ok) {

@@ -1,4 +1,7 @@
-export type Registration = { firstName: string; lastName: string; rut: string; whatsapp: string; email: string; password: string; privacyAccepted: boolean };
+export type Registration = { firstName: string; lastName: string; rut: string; whatsapp: string; email: string; password: string; privacyAccepted: boolean; referralCode?: string };
+export function normalizeReferralCode(value: unknown) {
+  return typeof value === "string" ? value.trim().toUpperCase() : "";
+}
 export function normalizeClientRut(input: string) { return input.replace(/[.\s-]/g, "").toUpperCase(); }
 export function validClientRut(value: string) {
   const rut = normalizeClientRut(value);
@@ -34,5 +37,7 @@ export function parseRegistration(raw: unknown): Registration {
   const password = typeof b.password === "string" ? b.password : "";
   if (password.length < 8 || password.length > 128) throw new Error("Usa una contraseña de entre 8 y 128 caracteres.");
   if (b.privacyAccepted !== true) throw new Error("Debes aceptar el tratamiento de datos necesario para crear tu cuenta.");
-  return { ...contact, rut, password, privacyAccepted: true };
+  const referralCode = normalizeReferralCode(b.referralCode);
+  if (referralCode && !/^[A-F0-9]{12}$/.test(referralCode)) throw new Error("Revisa el código de referido o deja el campo vacío.");
+  return { ...contact, rut, password, privacyAccepted: true, ...(referralCode ? { referralCode } : {}) };
 }

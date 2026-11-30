@@ -10,6 +10,7 @@ import { effectiveAgreementDate,recordAgreementAcceptance } from "./agreement-ac
 import { calculateLateInterest } from "./loan-interest";
 import { calculateFinancing, monthlyInstallments } from "./financing";
 import type { CustomerSale, SaleInput, SaleProduct, SaleQuote } from "./sales-types";
+import { availableReferralBalance, spendReferralBalance } from "./referrals";
 
 export class SaleError extends Error {}
 export function todayChile() { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
@@ -49,7 +50,9 @@ export function parseSale(raw: unknown): SaleInput {
  const policy=categoryPolicy(b.pricingPolicy);
  if(b.internalControl!==undefined)throw new SaleError("El control interno se genera automáticamente y no puede modificarse.");
  const reason=overrideReason(b.creditOverrideReason);
+ const referralRedemption = whole(b.referralRedemption ?? 0, "Saldo de referidos");
  return { ...(reason?{creditOverrideReason:reason}:{}), customerId: textValue(b.customerId, "Cliente"), productId: textValue(b.productId, "Producto"),
+ ...(referralRedemption ? { referralRedemption } : {}),
  quantity: whole(b.quantity, "Cantidad", 1, 100), total: whole(b.total, "Total", 1), credit: whole(b.credit, "Crédito"),
  installmentCount: whole(b.installmentCount, "Cuotas", 0, 4), firstDueDate: typeof b.firstDueDate === "string" ? b.firstDueDate : "",
  ...(b.appsFlySale?{appsFlySale:textValue(b.appsFlySale,"Número de venta AppsFly",100)}:{}),...(b.workOrder?{workOrder:textValue(b.workOrder,"Orden de trabajo",100)}:{}),
@@ -86,7 +89,7 @@ async function transaction<T>(work: (db: PoolClient) => Promise<T>) {
  try { await db.query("BEGIN"); const result = await work(db); await db.query("COMMIT"); return result; }
  catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
 }
-async function quoteWith(db: Pick<PoolClient,"query">, b: Pick<SaleInput,"customerId"|"productId"|"quantity"|"total"|"unitProtectedCost"|"pricingPolicy"|"creditOverrideReason">, lock = false): Promise<SaleQuote & { productName: string; tierCode: string; maxPercent: number; maxAmount: number;standardMaximumCredit:number;maximumCreditAtCapacity:number }> {
+async function quoteWith(db: Pick<PoolClient,"query">, b: Pick<SaleInput,"customerId"|"productId"|"quantity"|"total"|"unitProtectedCost"|"pricingPolicy"|"creditOverrideReason"|"referralRedemption">, lock = false, showReferralBalance = false): Promise<SaleQuote & { productName: string; tierCode: string; maxPercent: number; maxAmount: number;standardMaximumCredit:number;maximumCreditAtCapacity:number }> {
  const r = await db.query(`SELECT u."emailVerified",u.category,tier.max_percent,tier.max_amount,tier.max_installments,b.principal_outstanding
  FROM ${t("oc_client_user")} u JOIN ${t("oc_client_tiers")} tier ON tier.code=u.category
  JOIN ${t("oc_client_credit_balances")} b ON b.user_id=u.id WHERE u.id=$1 ${lock ? "FOR UPDATE OF u,b FOR SHARE OF tier" : ""}`,[b.customerId]);
@@ -96,10 +99,14 @@ async function quoteWith(db: Pick<PoolClient,"query">, b: Pick<SaleInput,"custom
  const categoryOnly=b.pricingPolicy==="category";
  const unitCost=categoryOnly?0:p.protected_cost===null?whole(b.unitProtectedCost,"Costo protegido por unidad",1):Number(p.protected_cost);
  const cost = categoryOnly?0:whole(unitCost * whole(b.quantity,"Cantidad",1,100),"Costo protegido",1);
- const total = whole(b.total,"Total",1);
+ const price = whole(b.total,"Total",1);
+ const referralRedemption = whole(b.referralRedemption ?? 0, "Saldo de referidos", 0, price);
+ const referralBalance = showReferralBalance || referralRedemption ? await availableReferralBalance(b.customerId, db) : undefined;
+ if (referralRedemption > (referralBalance ?? 0)) throw new SaleError("El saldo disponible de referidos cambió. Vuelve a calcular la venta.");
+ const total = price - referralRedemption;
  const tier = { maxPercent: Number(c.max_percent), maxAmount: Number(c.max_amount), maxInstallments: Number(c.max_installments) };
- const quote = calculateFinancing({ total, protectedCost: cost, outstanding: Number(c.principal_outstanding), tier });
- const capacityQuote = calculateFinancing({ total, protectedCost: cost, outstanding: Number(c.principal_outstanding), tier:{...tier,maxPercent:100} });
+ const quote = total ? calculateFinancing({ total, protectedCost: cost, outstanding: Number(c.principal_outstanding), tier }) : { maximumCredit: 0 };
+ const capacityQuote = total ? calculateFinancing({ total, protectedCost: cost, outstanding: Number(c.principal_outstanding), tier:{...tier,maxPercent:100} }) : { maximumCredit: 0 };
  const active = Number(c.principal_outstanding) > 0;
  const enabled = c.emailVerified === true && !active;
  const reason=overrideReason(b.creditOverrideReason);
@@ -108,6 +115,7 @@ async function quoteWith(db: Pick<PoolClient,"query">, b: Pick<SaleInput,"custom
  const maximum=reason?capacityQuote.maximumCredit:quote.maximumCredit;
  const net = Math.round(total * 100 / 119);
  return { total, net, vat: total-net, protectedCost: categoryOnly?null:cost, maximumCredit: enabled ? maximum : 0,
+ ...(referralBalance !== undefined ? { referralBalance, referralRedemption } : {}),
  minimumDeposit: enabled ? total-maximum : total, maxInstallments: tier.maxInstallments, enabled,
  standardMaximumCredit:enabled?quote.maximumCredit:0,maximumCreditAtCapacity:enabled?capacityQuote.maximumCredit:0,creditOverrideApplied:Boolean(reason),
  reason: !c.emailVerified ? "Debe verificar el correo para financiar." : active ? "Ya tiene un financiamiento pendiente; puede registrar una venta al contado." : "",
@@ -118,7 +126,7 @@ export async function quoteSale(raw: unknown): Promise<SaleQuote> {
  if (!b || typeof b !== "object") throw new SaleError("Datos no válidos.");
  const policy=categoryPolicy(b.pricingPolicy);
  const reason=overrideReason(b.creditOverrideReason);
- return quoteWith(clientPool(), { customerId: textValue(b.customerId,"Cliente"), productId: textValue(b.productId,"Producto"), quantity: whole(b.quantity,"Cantidad",1,100), total: whole(b.total,"Total",1),...(reason?{creditOverrideReason:reason}:{}),...(b.unitProtectedCost!==undefined?{unitProtectedCost:whole(b.unitProtectedCost,"Costo protegido por unidad",1)}:{}),...(policy?{pricingPolicy:policy}:{}) });
+ return quoteWith(clientPool(), { customerId: textValue(b.customerId,"Cliente"), productId: textValue(b.productId,"Producto"), quantity: whole(b.quantity,"Cantidad",1,100), total: whole(b.total,"Total",1), referralRedemption: whole(b.referralRedemption ?? 0,"Saldo de referidos"),...(reason?{creditOverrideReason:reason}:{}),...(b.unitProtectedCost!==undefined?{unitProtectedCost:whole(b.unitProtectedCost,"Costo protegido por unidad",1)}:{}),...(policy?{pricingPolicy:policy}:{}) }, false, b.showReferralBalance === true);
 }
 export async function createSale(input: SaleInput, actor: string) {
  return transaction(async db => {
@@ -143,9 +151,17 @@ export async function createSale(input: SaleInput, actor: string) {
   if (date && date <= todayChile()) throw new SaleError("La primera cuota debe vencer después de hoy.");
   const schedule = input.credit ? monthlyInstallments(input.credit,input.installmentCount,date) : [];
   const id = randomUUID();
-  await db.query(`INSERT INTO ${t("oc_client_sales")}(id,user_id,request_key,request_data,product_id,product_name,quantity,protected_cost,total,net,vat,deposit,credit,remaining,tier_code,max_percent,max_amount,installment_count,identity_checked,commitment_version,created_by)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16,$17,$18,'2026-10-29-v1',$19)`,
+  await db.query(`INSERT INTO ${t("oc_client_sales")}(id,user_id,request_key,request_data,product_id,product_name,quantity,protected_cost,total,net,vat,deposit,credit,remaining,tier_code,max_percent,max_amount,installment_count,identity_checked,commitment_version,created_by,created_at)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16,$17,$18,'2026-10-29-v1',$19,clock_timestamp())`,
   [id,input.customerId,input.requestKey,JSON.stringify(canonical),input.productId,q.productName,input.quantity,q.protectedCost,q.total,q.net,q.vat,q.total-input.credit,input.credit,q.tierCode,q.maxPercent,q.maxAmount,input.installmentCount,input.identityChecked,actor]);
+  if (q.referralRedemption) {
+   try { await spendReferralBalance(db, input.customerId, id, q.referralRedemption, actor); }
+   catch (error) {
+    if (error && typeof error === "object" && "constraint" in error && error.constraint === "oc_client_referral_available")
+     throw new SaleError("El saldo disponible de referidos cambió. Vuelve a calcular la venta.");
+    throw error;
+   }
+  }
   if(input.creditOverrideReason)await db.query(`INSERT INTO ${t("oc_client_sale_credit_overrides")}(sale_id,reason,percent_maximum,tier_maximum,applied_credit,actor) VALUES($1,$2,$3,$4,$5,$6)`,[id,input.creditOverrideReason,q.standardMaximumCredit,q.maxAmount,input.credit,actor]);
   for (const i of schedule) await db.query(`INSERT INTO ${t("oc_client_installments")}(id,sale_id,number,due_date,amount) VALUES($1,$2,$3,$4,$5)`,[randomUUID(),id,i.number,i.dueDate,i.amount]);
   await db.query(`UPDATE ${t("oc_client_credit_balances")} SET principal_outstanding=principal_outstanding+$2,updated_at=now() WHERE user_id=$1`,[input.customerId,input.credit]);

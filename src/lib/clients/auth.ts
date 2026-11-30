@@ -29,6 +29,7 @@ export function createClientAuth(database: Pool, sendMail: (message: ClientMail)
       firstName: { type: "string", required: true }, lastName: { type: "string", required: true },
       rutCipher: { type: "string", required: true, returned: false }, rutHash: { type: "string", required: true, returned: false },
       whatsappCipher: { type: "string", required: true, returned: false },
+      referredBy: { type: "string", required: false, returned: false },
       category: { type: "string", input: false, defaultValue: "start" },
       identityVerified: { type: "boolean", input: false, defaultValue: false },
       whatsappVerified: { type: "boolean", input: false, defaultValue: false },

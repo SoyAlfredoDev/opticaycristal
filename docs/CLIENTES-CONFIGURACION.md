@@ -3,6 +3,7 @@
 ## Rutas
 - `/mi-cuenta/registro`, `/mi-cuenta/ingresar`, `/mi-cuenta/recuperar`, `/mi-cuenta/restablecer`.
 - Portal privado `/mi-cuenta`, `/mi-cuenta/perfil`, `/mi-cuenta/compras`, `/mi-cuenta/cuotas`, `/mi-cuenta/ayuda`.
+- Referidos en `/mi-cuenta/referidos`. El enlace abre `/mi-cuenta/registro?referido=CODIGO` y el mismo código se puede ingresar manualmente.
 - Personal existente: `/admin/clientes` y `/admin/clientes/[id]`. Un cliente no puede convertirse en administrador al registrarse.
 
 ## Configuración del servidor
@@ -90,6 +91,14 @@ presencialmente. No se borran ventas ni pagos al corregirlos.
 
 La confirmación de firma guarda fecha y responsable después de revisar la firma física;
 no digitaliza firmas ni sustituye revisión jurídica del compromiso.
+
+## Referidos
+
+- Aplica `033-referrals.sql` sobre el esquema de clientes ya migrado antes de abrir esta versión. Usa la conexión directa y fija `search_path` al esquema de clientes al ejecutar el archivo. En desarrollo, úsalo con datos sintéticos aislados.
+- La migración asigna un código único a las cuentas existentes. La atribución se guarda al crear una cuenta nueva y usa las comprobaciones existentes de correo y RUT. La primera venta activa genera el 15 % de su precio final redondeado al peso.
+- Las ventas a crédito generan saldo pendiente hasta liquidar el pie y todas las cuotas. Los pagos repetidos no duplican el abono. Al revertir el último pago, vuelve a pendiente. Al anular, el abono se revierte y se evalúa la siguiente venta válida si existe.
+- El saldo disponible se aplica como descuento en una nueva venta antes de recalcular el financiamiento. Puede cubrir el total. El uso y su devolución por anulación quedan en el historial, junto con el folio visible para administración. Si un abono revertido ya se usó, la diferencia se compensa con futuros abonos.
+- Prueba de flujo en `src/lib/clients/referrals.integration.test.ts`. Verifica la atribución, pago parcial y completo, reversión y uso del saldo con una base aislada.
 
 ## Variables productivas configuradas — 29/10/2026
 
