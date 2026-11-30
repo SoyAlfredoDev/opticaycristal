@@ -1,9 +1,109 @@
-.cards{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;align-items:start;min-width:0}
-.cards:focus-visible{outline:3px solid #007f5f;outline-offset:4px;border-radius:24px}
-.promotion{grid-column:1/-1;min-width:0}
-@media(max-width:1000px) and (min-width:851px){.cards{grid-template-columns:1fr}}
-@media(max-width:850px){
- .cards{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:100%;gap:16px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:12px;padding:4px 12px 16px;margin-inline:-12px;scrollbar-width:thin;scrollbar-color:#9bcbb9 transparent}
- .cards>*{min-width:0;scroll-snap-align:center;scroll-snap-stop:always}
- .promotion{grid-column:auto}
+.cards {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 24px;
+  align-items: start;
+  min-width: 0;
+}
+
+.panel {
+  min-width: 0;
+}
+
+.panel:focus-visible {
+  outline: 3px solid #007f5f;
+  outline-offset: 4px;
+  border-radius: 20px;
+}
+
+.promotion {
+  grid-column: 1 / -1;
+}
+
+.mobileIntro,
+.tabs {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 650px) {
+  .desktopIntro {
+    display: none;
+  }
+
+  .mobileIntro {
+    display: block;
+    margin-bottom: 14px;
+  }
+
+  .logo {
+    display: block;
+    width: 112px;
+    height: auto;
+  }
+
+  .titleRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .mobileIntro .titleRow h1 {
+    margin: 0;
+  }
+
+  .help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+    color: #006c50;
+    font-weight: 600;
+    text-underline-offset: 3px;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    margin-bottom: 16px;
+    padding: 3px;
+    border-radius: 15px;
+    background: #e7f5ef;
+  }
+
+  .tabs button {
+    min-height: 44px;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #142b3a;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .tabs button[aria-selected="true"] {
+    background: #007f5f;
+    color: #fff;
+    font-weight: 650;
+  }
+
+  .tabs button:focus-visible {
+    outline-offset: 1px;
+  }
+
+  .panel[data-selected="false"] {
+    display: none;
+  }
 }

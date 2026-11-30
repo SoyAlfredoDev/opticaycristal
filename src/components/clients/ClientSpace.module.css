@@ -229,3 +229,5 @@
   background: var(--oc-green-hover);
   border-color: var(--oc-green-hover);
 }
+
+@media (max-width: 650px) { .homeHelp { display: none; } }

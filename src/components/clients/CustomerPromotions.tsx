@@ -45,17 +45,56 @@ function subscribeMotion(onChange: () => void) {
 const reducedMotion = () => window.matchMedia(motionQuery).matches;
 const serverMotion = () => true;
 
-export function CustomerPromotions({ advisorAvailable = false }: { advisorAvailable?: boolean } = {}) {
+function PromotionLink({ item, advisorAvailable, stacked = false }: {
+  item: Announcement;
+  advisorAvailable: boolean;
+  stacked?: boolean;
+}) {
+  const canTryAdvisor = item.id === "asesor-inteligente" && advisorAvailable;
+  const href = canTryAdvisor ? "/mi-cuenta/asesor-de-monturas" : item.href;
+  const alt = canTryAdvisor ? item.alt + " Probar con mi foto." : item.alt;
+  const artwork = `/images/clientes/novedades/${item.id}`;
+
+  return (
+    <Link
+      href={href}
+      target={item.external ? "_blank" : undefined}
+      rel={item.external ? "noopener noreferrer" : undefined}
+      prefetch={false}
+      className={styles.slide}
+    >
+      <picture>
+        {!stacked && <source media="(max-width: 850px)" srcSet={`${artwork}-movil.webp`} width={1080} height={1350} />}
+        <img className={styles.banner} src={`${artwork}-escritorio.webp`} alt={alt} width={1600} height={667} loading="lazy" decoding="async" />
+      </picture>
+    </Link>
+  );
+}
+
+export function CustomerPromotions({ advisorAvailable = false, stacked = false }: {
+  advisorAvailable?: boolean;
+  stacked?: boolean;
+} = {}) {
+  if (stacked) return (
+    <section className={styles.stack} aria-labelledby="novedades-title">
+      <h2 id="novedades-title">Novedades</h2>
+      <ul className={styles.bannerList} role="list">
+        {announcements.map(item => (
+          <li key={item.id}><PromotionLink item={item} advisorAvailable={advisorAvailable} stacked /></li>
+        ))}
+      </ul>
+    </section>
+  );
+  return <PromotionCarousel advisorAvailable={advisorAvailable} />;
+}
+
+function PromotionCarousel({ advisorAvailable }: { advisorAvailable: boolean }) {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const reduce = useSyncExternalStore(subscribeMotion, reducedMotion, serverMotion);
   const current = announcements[index];
-  const canTryAdvisor = current.id === "asesor-inteligente" && advisorAvailable;
-  const href = canTryAdvisor ? "/mi-cuenta/asesor-de-monturas" : current.href;
-  const alt = canTryAdvisor ? current.alt + " Probar con mi foto." : current.alt;
-  const artwork = `/images/clientes/novedades/${current.id}`;
 
   useEffect(() => {
     if (!playing || reduce || hovered || focused) return;
@@ -74,18 +113,7 @@ export function CustomerPromotions({ advisorAvailable = false }: { advisorAvaila
       onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
     >
       <div role="group" aria-roledescription="anuncio" aria-label={`${index + 1} de ${announcements.length}: ${current.label}`}>
-        <Link
-          href={href}
-          target={current.external ? "_blank" : undefined}
-          rel={current.external ? "noopener noreferrer" : undefined}
-          prefetch={false}
-          className={styles.slide}
-        >
-          <picture>
-            <source media="(max-width: 850px)" srcSet={`${artwork}-movil.webp`} width={1080} height={1350} />
-            <img className={styles.banner} src={`${artwork}-escritorio.webp`} alt={alt} width={1600} height={667} loading="lazy" decoding="async" />
-          </picture>
-        </Link>
+        <PromotionLink item={current} advisorAvailable={advisorAvailable} />
       </div>
       <div className={styles.controls}>
         <div className={styles.selectors}>

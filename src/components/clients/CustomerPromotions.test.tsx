@@ -46,6 +46,17 @@ describe("Anuncios del cliente", () => {
     expect(screen.getByRole("link", { name: /Probar con mi foto/ })).toHaveAttribute("href", "/mi-cuenta/asesor-de-monturas");
   });
 
+  it("muestra los tres enlaces juntos cuando se apilan las novedades", () => {
+    render(<CustomerPromotions stacked />);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(3);
+    expect(links[0]).toHaveAttribute("href", expect.stringContaining("maps/dir/"));
+    expect(links[1]).toHaveAttribute("href", "/mi-cuenta/referidos");
+    expect(links[2]).toHaveAttribute("href", "/#asesor-de-monturas");
+    expect(screen.getAllByRole("img").every(image => image.getAttribute("src")?.endsWith("-escritorio.webp"))).toBe(true);
+    expect(screen.queryByRole("button", { name: "Pausar" })).not.toBeInTheDocument();
+  });
+
   it("permite pausar y seleccionar un anuncio sin que cambie solo", () => {
     motion();
     vi.useFakeTimers();
