@@ -1,5 +1,4 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
 import { useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { CustomerFinancingCard } from "@/components/clients/CustomerFinancingCard";
@@ -33,13 +32,7 @@ export default function CustomerHome() {
   const [selected, setSelected] = useState(0);
   const intro = <>
     <div className={`${styles.pageIntro} ${dashboard.desktopIntro}`}><h1>Hola, {c?.firstName ?? viewer.firstName}</h1></div>
-    <header className={dashboard.mobileIntro}>
-      <Image className={dashboard.logo} src="/images/home/oc-logo-oficial.png" alt="Óptica & Cristal" width={150} height={76} unoptimized />
-      <div className={dashboard.titleRow}>
-        <h1>Mi cuenta</h1>
-        <Link href="/mi-cuenta/ayuda" className={dashboard.help}>Ayuda</Link>
-      </div>
-    </header>
+    <h1 className={`${styles.srOnly} ${dashboard.mobileTitle}`}>Mi cuenta</h1>
   </>;
   const advisor = viewer.frameAdvisor && <section className={`${styles.panel} ${styles.section} ${c ? dashboard.desktopIntro : ""}`} aria-labelledby="frame-advisor-title">
     <h2 id="frame-advisor-title">Asesor de monturas</h2>

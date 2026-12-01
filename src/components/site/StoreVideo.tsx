@@ -1,9 +1,9 @@
 import { storeVideo } from "./content";
 import styles from "./StoreVideo.module.css";
 
-export function StoreVideo() {
+export function StoreVideo({ className }: { className?: string } = {}) {
   return (
-    <section id="recorrido" className={styles.section} aria-label={storeVideo.title}>
+    <section id="recorrido" className={className ? `${styles.section} ${className}` : styles.section} aria-label={storeVideo.title}>
       <div className={styles.copy}>
         <p className={styles.eyebrow}>ÓPTICA &amp; CRISTAL</p>
         <h2>{storeVideo.title}</h2>

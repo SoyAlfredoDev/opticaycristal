@@ -7,8 +7,8 @@ import ui from "./ClientSpace.module.css";
 import styles from "./CustomerOptic.module.css";
 export function CustomerOptic() {
  return <>
-  <h1>La óptica</h1><p className={ui.muted}>Conócenos y planifica tu visita.</p>
-  <section className={`${ui.panel} ${styles.location}`} aria-labelledby="optic-location">
+  <h1>La óptica</h1><p className={`${ui.muted} ${ui.pageDescription}`}>Conócenos y planifica tu visita.</p>
+  <section className={`${ui.panel} ${ui.featurePanel} ${styles.location}`} aria-labelledby="optic-location">
    <div className={styles.address}>
     <span className={styles.icon}><MapPin size={23} aria-hidden="true"/></span>
     <p className={styles.kicker}>ÓPTICA &amp; CRISTAL</p><h2 id="optic-location">{store.street}</h2>
@@ -26,6 +26,6 @@ export function CustomerOptic() {
   <section className={styles.photosSection} aria-labelledby="optic-photos"><div className={styles.photosHeading}><h2 id="optic-photos">Fotos y novedades</h2>{storePhotos.length>0&&<a href={brand.instagram} target="_blank" rel="noopener noreferrer" className={ui.textLink}>Ver Instagram<ArrowUpRight size={15} aria-hidden="true"/></a>}</div>
    {storePhotos.length>0?<div className={styles.photos}>{storePhotos.map(photo=><figure key={photo.src}><a href={photo.src} target="_blank" rel="noopener noreferrer" aria-label={`Ampliar foto: ${photo.alt}`}><Image src={photo.src} alt={photo.alt} fill sizes="(min-width: 1100px) 30vw, (min-width: 650px) 45vw, 95vw"/></a><figcaption>{photo.alt}</figcaption></figure>)}</div>:<div className={`${ui.panel} ${styles.photoInvitation}`}><span className={styles.icon}><Camera size={26} aria-hidden="true"/></span><div><h3>Conoce nuestro día a día</h3><p>Descubre las fotos y novedades de la óptica en Instagram.</p></div><a href={brand.instagram} target="_blank" rel="noopener noreferrer" className={ui.button}>Explorar fotos<ArrowUpRight size={16} aria-hidden="true"/></a></div>}
   </section>
-  <StoreVideo />
+  <StoreVideo className={styles.video} />
  </>;
 }

@@ -6,6 +6,8 @@ import { CustomerDataState, CustomerSkeleton } from "./CustomerDataState";
 import { SalesHistory, NextPayment } from "./SalesHistory";
 import { CreditInvitation } from "./CreditInvitation";
 import { CustomerPayments } from "./CustomerPayments";
+import { CustomerInstallmentSummary } from "./CustomerInstallmentSummary";
+import installmentStyles from "./CustomerInstallmentSummary.module.css";
 import { useCustomerPage } from "./useCustomerPage";
 import styles from "./ClientSpace.module.css";
 export function CustomerSales({ installmentsOnly }: { installmentsOnly:boolean }) {
@@ -24,13 +26,32 @@ function History({ customerReady,installmentsOnly }: { customerReady:boolean; in
   const { data,error,loading,refresh } = useCustomerPage<CustomerHistoryPage>(customerReady&&count ? `/api/clientes/compras?${params}` : null);
   if (!customer) return <CustomerDataState/>;
   const invitation = customer.credit.principalOutstanding===0 && (installmentsOnly || count===0);
+  const activeSale = installmentsOnly
+    ? data?.sales.find(sale => sale.status === "active" && sale.credit > 0 && sale.remaining > 0 &&
+      sale.installments.some(installment => installment.paid < installment.amount))
+    : undefined;
+  const otherSales = activeSale ? data?.sales.filter(sale => sale.id !== activeSale.id) : data?.sales;
+  const history = otherSales && (!activeSale || otherSales.length > 0) && (
+    <SalesHistory
+      sales={otherSales}
+      installmentsOnly={installmentsOnly}
+      overview={false}
+      renderPayments={sale => <CustomerPayments key={`${sale.id}:${historyVersion}`} sale={sale as HistorySale} />}
+    />
+  );
   const changePage = (next:(string|null)[]) => { setCursors(next); top.current?.scrollIntoView({block:"start"}); };
   return <div ref={top}>
     {invitation && cursors.length===1 && <CreditInvitation customer={customer} installmentsOnly={installmentsOnly}/>}
-    {installmentsOnly && customer.activity.nextInstallment && <NextPayment installment={customer.activity.nextInstallment}/>}
+    {activeSale ? <CustomerInstallmentSummary sale={activeSale} /> :
+      installmentsOnly && customer.activity.nextInstallment && <NextPayment installment={customer.activity.nextInstallment} />}
     {error && <p role="alert">{error} <button className={styles.textLink} onClick={refresh}>Reintentar</button></p>}
     {!data && loading && <CustomerSkeleton/>}
-    {data && <SalesHistory sales={data.sales} installmentsOnly={installmentsOnly} overview={false} renderPayments={sale=><CustomerPayments key={`${sale.id}:${historyVersion}`} sale={sale as HistorySale}/>}/>}
+    {history && installmentsOnly && cursors.length === 1 && (activeSale || invitation)
+      ? <details className={installmentStyles.history}>
+          <summary>Historial de cuotas</summary>
+          {history}
+        </details>
+      : history}
     {(cursors.length>1||data?.nextCursor) && <nav aria-label="Páginas del historial" className={`${styles.actions} ${styles.section}`}>
       <button className={styles.button} disabled={cursors.length===1} onClick={()=>changePage(cursors.slice(0,-1))}>Anterior</button>
       <span className={`${styles.small} ${styles.muted}`}>Página {cursors.length}</span>

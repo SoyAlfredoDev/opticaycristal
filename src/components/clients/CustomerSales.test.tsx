@@ -1,4 +1,4 @@
-import { act,cleanup,fireEvent,render,screen,waitFor } from "@testing-library/react";
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from "@testing-library/react";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import type { CustomerSnapshot } from "@/lib/clients/types";
 import type { HistorySale } from "@/lib/clients/history-types";
@@ -66,6 +66,29 @@ it("muestra la próxima cuota global aunque la venta no esté en la página y pa
  fireEvent.click(screen.getByText("Detalle de la compra"));expect(screen.getByText(/Pago 0$/)).toBeVisible();
  fireEvent.click(screen.getByRole("button",{name:"Siguientes"}));await screen.findByText(/Pago 10$/);expect(screen.queryByText(/Pago 0$/)).not.toBeInTheDocument();
  expect(screen.getByText(/Revertido/)).toBeVisible();fireEvent.click(screen.getByRole("button",{name:"Anteriores"}));expect(screen.getByText(/Pago 0$/)).toBeVisible();
+});
+it("consolida la cuota pendiente más antigua y deja el historial desplegable", async () => {
+ const current: HistorySale = {
+  ...sale(0), credit: 15000, remaining: 10000, deposit: 30000,
+  installments: [
+   { id: "later", number: 2, dueDate: "2030-01-31", amount: 7000, paid: 0 },
+   { id: "overdue", number: 1, dueDate: "2020-01-31", amount: 8000, paid: 5000 },
+  ],
+ };
+ const past: HistorySale = { ...sale(1), credit: 5000, deposit: 40000 };
+ vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+  url.includes("resumen") ? response(snapshot) : response({ sales: [current, past], nextCursor: null })
+ ));
+ render(<Portal cuotas />);
+ const summary = within(await screen.findByRole("region", { name: "Compra 0" }));
+ expect(summary.getByText("Cuota vencida")).toBeVisible();
+ expect(summary.getAllByText("$3.000", { exact: true }).filter(amount => !amount.closest("details"))).toHaveLength(1);
+ expect(summary.getByText("$10.000", { selector: "dd" })).toBeVisible();
+ expect(summary.getByText("31/01/2030", { exact: false })).not.toBeVisible();
+ fireEvent.click(summary.getByText("Detalle de la compra"));
+ expect(summary.getByText("31/01/2030", { exact: false })).toBeVisible();
+ fireEvent.click(screen.getByText("Historial de cuotas"));
+ expect(screen.getByRole("heading", { name: "Compra 1" })).toBeVisible();
 });
 it("invalida las páginas al llegar una venta o un pago actualizado",async()=>{
  let version="version-1";

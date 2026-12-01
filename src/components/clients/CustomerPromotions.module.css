@@ -18,20 +18,20 @@
 }
 
 .stack {
-  padding: 13px;
+  padding: 9px 13px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--portal-card-radius, 18px);
   background: #fff;
 }
 
 .stack h2 {
-  margin: 0 3px 14px;
+  margin: 0 3px 10px;
   font-size: 19px;
 }
 
 .bannerList {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -39,7 +39,7 @@
 
 .stack .slide {
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--portal-row-radius, 12px);
 }
 
 .stack .banner {

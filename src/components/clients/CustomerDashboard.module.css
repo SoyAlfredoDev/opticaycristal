@@ -20,7 +20,7 @@
   grid-column: 1 / -1;
 }
 
-.mobileIntro,
+.mobileTitle,
 .tabs {
   display: none;
 }
@@ -36,55 +36,25 @@
     display: none;
   }
 
-  .mobileIntro {
+  .mobileTitle {
     display: block;
-    margin-bottom: 14px;
-  }
-
-  .logo {
-    display: block;
-    width: 112px;
-    height: auto;
-  }
-
-  .titleRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .mobileIntro .titleRow h1 {
-    margin: 0;
-  }
-
-  .help {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 6px;
-    color: #006c50;
-    font-weight: 600;
-    text-underline-offset: 3px;
   }
 
   .tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 2px;
-    margin-bottom: 16px;
+    margin-bottom: var(--portal-gap, 12px);
     padding: 3px;
-    border-radius: 15px;
-    background: #e7f5ef;
+    border-radius: var(--portal-card-radius, 16px);
+    background: var(--portal-mint, #e1f7ea);
   }
 
   .tabs button {
     min-height: 44px;
     padding: 0 3px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--portal-row-radius, 11px);
     background: transparent;
     color: #142b3a;
     font: inherit;
