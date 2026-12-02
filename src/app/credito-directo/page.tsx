@@ -1,5 +1,6 @@
 import { PublicCreditCalculator } from "@/components/home/PublicCreditCalculator";
 import { FinancingIntroduction, FinancingProcess } from "@/components/home/FinancingSections";
+import { PhotoGallery } from "@/components/home/PhotoGallery";
 import { SiteShell } from "@/components/site/SiteShell";
 import { VisitSection } from "@/components/site/VisitSection";
 import { pageMetadata, seoPages } from "@/lib/seo";
@@ -20,6 +21,7 @@ export default async function DirectCreditPage() {
       <FinancingIntroduction tiers={tiers}/>
       <PublicCreditCalculator tiers={tiers} />
       <FinancingProcess start={start} />
+      <PhotoGallery />
       <VisitSection financing />
     </SiteShell>
   );
