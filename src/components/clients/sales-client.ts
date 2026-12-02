@@ -1,7 +1,7 @@
 "use client";
 export class SalesRequestError extends Error { constructor(message:string,public status:number){super(message);} }
-export async function salesAction(body:Record<string,unknown>){
- const r=await fetch("/api/admin/clientes/ventas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export async function salesAction(body:Record<string,unknown>, endpoint="/api/admin/clientes/ventas"){
+ const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
  const data=await r.json();if(!r.ok)throw new SalesRequestError(data.error||"No pudimos guardar.",r.status);return data;
 }
 export const operationSlot=(kind:string)=>`oc_pending_${kind}`;

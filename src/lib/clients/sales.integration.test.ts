@@ -119,9 +119,11 @@ describe.sequential("Recuperación y correcciones trazables",()=>{
   expect(changes.rows.some(c=>c.old_cost===50000&&c.new_cost===60000)).toBe(true);
  });
  it("confirma firma presencial de manera idempotente y exige revertir pagos antes de anular",async()=>{
-  await changeSaleState({action:"sign",saleId},"seller");
+  await expect(changeSaleState({action:"sign",saleId},"seller")).rejects.toThrow(/firmó el compromiso/);
+  expect((await listCustomerSales("alice"))[0].signedAt).toBeNull();
+  await changeSaleState({action:"sign",saleId,acceptanceChecked:true},"seller");
   const signed=(await listCustomerSales("alice"))[0].signedAt;
-  await changeSaleState({action:"sign",saleId},"seller");expect((await listCustomerSales("alice"))[0].signedAt).toBe(signed);
+  await changeSaleState({action:"sign",saleId,acceptanceChecked:true},"seller");expect((await listCustomerSales("alice"))[0].signedAt).toBe(signed);
   await expect(changeSaleState({action:"cancel",saleId,reason:"Error de prueba"},"seller")).rejects.toThrow("Revierte");
  });
  it("reversa una vez, reasigna cuotas y anula sin borrar venta ni pagos",async()=>{
@@ -133,7 +135,7 @@ describe.sequential("Recuperación y correcciones trazables",()=>{
   await changeSaleState({action:"cancel",saleId,reason:"Firma rechazada QA"},"seller");
   sale=(await listCustomerSales("alice"))[0];expect(sale).toMatchObject({status:"cancelled",remaining:0,credit:35700});expect(sale.payments).toHaveLength(2);
   expect((await db.query("SELECT principal_outstanding FROM oc_client_credit_balances WHERE user_id='alice'")).rows[0]).toEqual({principal_outstanding:0});
-  await expect(changeSaleState({action:"sign",saleId},"seller")).rejects.toThrow("firma");
+  await expect(changeSaleState({action:"sign",saleId,acceptanceChecked:true},"seller")).rejects.toThrow("firma");
  });
  it("no permite reabrir una deuda si existe otro crédito activo",async()=>{
   const old=(await listCustomerSales("bob"))[0];

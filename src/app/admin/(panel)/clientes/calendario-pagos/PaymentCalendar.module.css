@@ -21,6 +21,8 @@
 .metrics div { display: grid; gap: 5px; padding: clamp(9px, 2vw, 17px); border: 1px solid #c3e5d6; border-radius: 12px; background: #e9f7f0; }
 .metrics span { color: #36594d; font-size: clamp(11px, 1.8vw, 14px); line-height: 1.25; }
 .metrics strong { font-size: clamp(14px, 2.9vw, 25px); overflow-wrap: anywhere; }
+.reminderStatus { display: grid; gap: 4px; padding: 10px 14px; border-left: 3px solid #8fc6b0; background: #f0f7f4; font-size: 13px; }
+.reminderStatus p { color: var(--muted); }
 .panel { display: grid; gap: 12px; min-width: 0; padding: clamp(12px, 2.5vw, 23px); border: 1px solid var(--line); border-radius: 16px; background: #fff; scroll-margin-top: 74px; }
 .monthBar { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
 .monthBar a { display: grid; min-height: 44px; place-items: center; color: var(--green); text-decoration: none; }
@@ -39,6 +41,8 @@
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(140px, auto); align-items: center; gap: 12px; padding-block: 13px; }
 .row p { color: var(--muted); font-size: 13px; }
 .row summary { color: var(--green); cursor: pointer; }
+.row .signature { margin-top: 4px; color: #7a4d14; }
+.signature a { color: inherit; text-underline-offset: 2px; }
 .amount { display: grid; justify-items: end; gap: 3px; text-align: right; }
 .amount span { color: var(--muted); font-size: 12px; }
 .amount .overdue, .amount .pending { padding: 2px 7px; border-radius: 6px; }

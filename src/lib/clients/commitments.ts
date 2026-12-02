@@ -132,13 +132,20 @@ export async function saleInterestQuote(saleId:unknown,asOf:string,userId?:strin
  const result=await clientPool().query(`SELECT user_id,remaining,status,signed_at FROM ${clientTable("oc_client_sales")} WHERE id=$1 AND ($2::text IS NULL OR user_id=$2)`,[saleId,userId??null]);
  const sale=result.rows[0];if(!sale||sale.status!=="active")throw new CommitmentError("La venta no está disponible.");
  const document=await getStoredCommitment(saleId,sale.user_id);
- if(!document?.lateAnnualRate)return{annualRate:0,principalDue:Number(sale.remaining),due:0,totalDue:Number(sale.remaining),asOf};
- const[installments,payments]=await Promise.all([clientPool().query(`SELECT amount,due_date::text FROM ${clientTable("oc_client_installments")} WHERE sale_id=$1 ORDER BY number`,[saleId]),clientPool().query(`SELECT amount,paid_on::text,interest_amount,interest_waived FROM ${clientTable("oc_client_payments")} WHERE sale_id=$1 AND reversed_at IS NULL ORDER BY paid_on,created_at,id`,[saleId])]);
+ const principalDue=Number(sale.remaining);
+ const capitalOnly={annualRate:0,principalDue,due:0,totalDue:principalDue,asOf};
+ if(!document?.lateAnnualRate)return capitalOnly;
  const { effectiveAgreementDate }=await import("./agreement-acceptance");
  const signedOn=await effectiveAgreementDate(document,saleId,sale.signed_at);
+ if(!signedOn)return{...capitalOnly,accrued:0,paid:0,waived:0,signaturePending:true};
+ const [installments,payments]=await Promise.all([
+  clientPool().query(`SELECT amount,due_date::text FROM ${clientTable("oc_client_installments")} WHERE sale_id=$1 ORDER BY number`,[saleId]),
+  clientPool().query(`SELECT amount,paid_on::text,interest_amount,interest_waived FROM ${clientTable("oc_client_payments")} WHERE sale_id=$1 AND reversed_at IS NULL ORDER BY paid_on,created_at,id`,[saleId]),
+ ]);
  const { calculateLateInterest }=await import("./loan-interest");
- const interest=calculateLateInterest(installments.rows.map(i=>({amount:Number(i.amount),dueDate:i.due_date})),payments.rows.map(p=>({amount:Number(p.amount),paidOn:p.paid_on,interestAmount:Number(p.interest_amount),interestWaived:Number(p.interest_waived)})),asOf,signedOn?Math.min(document.lateAnnualRate,document.legalAnnualMaximum,signedOn.legalAnnualLimit):0,document.lateGraceDays,signedOn?.date);
- return{...interest,annualRate:signedOn?Math.min(document.lateAnnualRate,document.legalAnnualMaximum,signedOn.legalAnnualLimit):0,principalDue:Number(sale.remaining),totalDue:Number(sale.remaining)+interest.due,asOf};
+ const annualRate=Math.min(document.lateAnnualRate,document.legalAnnualMaximum,signedOn.legalAnnualLimit);
+ const interest=calculateLateInterest(installments.rows.map(i=>({amount:Number(i.amount),dueDate:i.due_date})),payments.rows.map(p=>({amount:Number(p.amount),paidOn:p.paid_on,interestAmount:Number(p.interest_amount),interestWaived:Number(p.interest_waived)})),asOf,annualRate,document.lateGraceDays,signedOn.date);
+ return{...interest,annualRate,principalDue,totalDue:principalDue+interest.due,asOf};
 }
 
 /** Original issued bytes, owner scoped; never regenerate a revised agreement. */

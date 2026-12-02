@@ -30,6 +30,7 @@ type CalendarSale = {
 };
 export type CalendarInstallment = CalendarSale & {
   id: string; number: number; pending: number; remaining: number;
+  signatureRecorded: boolean;
 };
 export type CalendarPayment = CalendarSale & {
   id: string; interest: number; method: "cash" | "transfer" | null; hasReceipt: boolean;
@@ -41,7 +42,8 @@ export async function getPaymentCalendar(period: ReturnType<typeof calendarPerio
   const saleFields = 's.id AS "saleId", u.id AS "customerId", u.name AS customer, s.product_name AS product, c.control_number AS control';
   const [pending, registered, totals] = await Promise.all([
     clientPool().query<CalendarInstallment>(`
-      SELECT ${saleFields}, i.id, i.number, i.due_date::text AS date, i.amount, i.amount-i.paid AS pending, s.remaining
+      SELECT ${saleFields}, i.id, i.number, i.due_date::text AS date, i.amount, i.amount-i.paid AS pending, s.remaining,
+        (s.signed_at IS NOT NULL) AS "signatureRecorded"
       FROM ${installments} i JOIN ${sales} s ON s.id=i.sale_id JOIN ${users} u ON u.id=s.user_id
       LEFT JOIN ${controls} c ON c.sale_id=s.id
       WHERE s.status='active' AND s.remaining>0 AND i.paid<i.amount

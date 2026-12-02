@@ -2,15 +2,17 @@
 import {it,expect,vi} from "vitest";
 import {PGlite} from "@electric-sql/pglite";
 import {readFile,mkdir,writeFile} from "node:fs/promises";
-import {createHash} from "node:crypto";
+import {createHash,randomBytes} from "node:crypto";
 import {PDFDocument} from "pdf-lib";
-const m=vi.hoisted(()=>({query:vi.fn()}));
+const m=vi.hoisted(()=>({query:vi.fn(),staff:false}));
 vi.mock("./db",()=>({clientTable:(v:string)=>v,clientPool:()=>({query:m.query,connect:async()=>({query:m.query,release:()=>{}})})}));
+vi.mock("./admin",()=>({customerAdminSession:async()=>m.staff?{u:"qa",role:"administrator"}:null}));
+import {POST as confirmSignature} from "@/app/api/admin/clientes/ventas/[id]/firma-presencial/route";
 import {AGREEMENT_PROPOSAL} from "./agreement-model";
 import {createAgreementModel,transitionAgreementModel,listAgreementModels,modelSample,specimen,assertApprovedModel,modelHash} from "./agreement-registry";
 import {prepareCommitment,getStoredCommitment,storedAgreementPdf,saveContractSettings,saleInterestQuote} from "./commitments";
 import {protectClientValue} from "./privacy";
-import {changeSaleState,recordSalePayment,reverseSalePayment} from "./sales";
+import {recordSalePayment,reverseSalePayment} from "./sales";
 import {recordAgreementAcceptance,effectiveAgreementDate,signedAgreement} from "./agreement-acceptance";
 import {creditAgreementPdf} from "./credit-agreement-pdf";
 it("aprobación explícita, emisión cifrada inmutable, retiro e historial; firma y entrega separadas",async()=>{
@@ -46,10 +48,30 @@ it("aprobación explícita, emisión cifrada inmutable, retiro e historial; firm
  const clone=structuredClone(AGREEMENT_PROPOSAL);clone.version=2;await createAgreementModel({definition:clone,note:"Nueva propuesta no aprobada"},"qa-owner");expect((await listAgreementModels()).models.find(x=>x.version===2)?.status).toBe("draft");
  const doc=original!;const effective=await effectiveAgreementDate(doc,"new-sale",new Date().toISOString());expect(effective).toBeNull();
  const date=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- const bytes=await creditAgreementPdf(doc),evidence={signedOn:date,copyDeliveredOn:date,deliveryMethod:"paper",deliveryReference:"Entrega de ejemplo QA no real",originalReference:"Carpeta QA local ficticia",legalAnnualLimit:12,legalLimitReference:"Verificación CMF ficticia QA",legalLimitChecked:true,acceptanceChecked:true,signedPdf:`data:application/pdf;base64,${Buffer.from(bytes).toString("base64")}`};
+ const syntheticScan=await PDFDocument.load(await creditAgreementPdf(doc));
+ await syntheticScan.attach(randomBytes(16000),"fixture.bin");
+ const bytes=await syntheticScan.save(),evidence={signedOn:date,copyDeliveredOn:date,deliveryMethod:"paper",deliveryReference:"Entrega de ejemplo QA no real",originalReference:"Carpeta QA local ficticia",legalAnnualLimit:12,legalLimitReference:"Verificación CMF ficticia QA",legalLimitChecked:true,acceptanceChecked:true,signedPdf:`data:application/pdf;base64,${Buffer.from(bytes).toString("base64")}`};
  const conn={query:m.query} as unknown as Parameters<typeof recordAgreementAcceptance>[0];
  await expect(recordAgreementAcceptance(conn,doc,{...evidence,signedOn:"2035-01-01"},"qa")).rejects.toThrow(/futuras/);
- await changeSaleState({action:"sign",saleId:doc.sale.id,...evidence},"qa");expect(await effectiveAgreementDate(doc,"new-sale",null)).toEqual({date,legalAnnualLimit:12});expect((await signedAgreement("new-sale"))?.bytes).toEqual(Buffer.from(bytes));
+ const origin="http://localhost:3034";
+ vi.stubEnv("CLIENT_APP_URL",origin);
+ const idParams={params:Promise.resolve({id:doc.sale.id})};
+ const request=(data:Record<string,unknown>,from=origin)=>new Request(
+  `${origin}/api/admin/clientes/ventas/${doc.sale.id}/firma-presencial`,
+  {method:"POST",headers:{Origin:from,"Content-Type":"application/json"},body:JSON.stringify(data)},
+ );
+ expect(bytes.length).toBeGreaterThan(8192);
+ expect((await confirmSignature(request(evidence),idParams)).status).toBe(401);
+ m.staff=true;
+ expect((await confirmSignature(request(evidence,"http://otro.invalid"),idParams)).status).toBe(403);
+ expect((await confirmSignature(request({...evidence,acceptanceChecked:false}),idParams)).status).toBe(400);
+ expect(await effectiveAgreementDate(doc,doc.sale.id,null)).toBeNull();
+ const confirmed=await confirmSignature(request({...evidence,action:"cancel",saleId:"blocked"}),idParams);
+ expect(confirmed.status).toBe(200);
+ expect(await confirmed.json()).toEqual({id:doc.sale.id});
+ expect((await confirmSignature(request(evidence),idParams)).status).toBe(200);
+ expect(await effectiveAgreementDate(doc,doc.sale.id,null)).toEqual({date,legalAnnualLimit:12});
+ expect((await signedAgreement(doc.sale.id))?.bytes).toEqual(Buffer.from(bytes));
  await expect(db.query("DELETE FROM oc_client_agreement_acceptances WHERE sale_id='new-sale'")).rejects.toThrow(/immutable/);
  expect((await listAgreementModels()).history.filter(h=>h.model_id===id).map(h=>h.to_status)).toEqual(["draft","pending","approved","retired"]);
  // Exercise the actual locked payment transaction, lower legal cap, abono and reversal.

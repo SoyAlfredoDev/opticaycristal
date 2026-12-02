@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { PDFDocument } from "pdf-lib";
@@ -14,7 +14,9 @@ vi.mock("./admin", () => ({
 }));
 
 import { GET, POST } from "@/app/api/admin/clientes/calendario-pagos/route";
+import { saleInterestQuote } from "./commitments";
 import { calendarPeriod, getPaymentCalendar } from "./payment-calendar";
+import { protectClientValue } from "./privacy";
 
 const database = new PGlite();
 const query = async (sql: string, params?: unknown[]) => {
@@ -127,5 +129,49 @@ describe.sequential("Calendario administrativo", () => {
     expect(data.month).toMatchObject([{ remaining: 10000 }]);
     expect(data.registered).toHaveLength(3);
     expect(data.registered.find(row => row.id === "legacy")).toMatchObject({ hasReceipt: true, method: null });
+  });
+
+  it("acepta abonos a capital antes y después del vencimiento con la firma pendiente", async () => {
+    // A pre-existing issued snapshot with a versioned model and no signed acceptance.
+    const commitment = JSON.stringify({ model: { version: 1 }, lateAnnualRate: 12, legalAnnualMaximum: 18, lateGraceDays: 60 });
+    await query(
+      "INSERT INTO oc_client_commitments(sale_id,user_id,version,payload_enc,content_hash,prepared_by) VALUES('sale','customer','fixture',$1,$2,'fixture')",
+      [protectClientValue(commitment, "contract-document"), createHash("sha256").update(commitment).digest("hex")],
+    );
+    await database.exec(await readFile("sql/clients/019-agreement-models.sql", "utf8"));
+    const overdue = "2026-03-25";
+
+    expect(await saleInterestQuote("sale", overdue, "customer")).toMatchObject({
+      annualRate: 0, due: 0, totalDue: 10000, signaturePending: true,
+    });
+    mock.role = "seller";
+    const interest = { ...payment(0), paidOn: overdue, interestAmount: 500 };
+    const waiver = { ...payment(0), paidOn: overdue, interestWaived: 500, waiverReason: "Ficticio QA" };
+    for (const data of [interest, waiver]) {
+      const response = await POST(request(record(data, "cash")));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.stringMatching(/firma del compromiso/) });
+    }
+
+    const cash = { ...payment(2500), paidOn: "2026-01-17" };
+    const response = await POST(request(record(cash, "cash")));
+    expect(response.status).toBe(200);
+    const saved = await response.json();
+    expect(await (await POST(request(record(cash, "cash")))).json()).toEqual(saved);
+    const transfer = { ...payment(7500), paidOn: overdue };
+    expect((await POST(request(record(transfer, "transfer", pdf)))).status).toBe(200);
+
+    expect(await saleInterestQuote("sale", overdue, "customer")).toMatchObject({
+      principalDue: 0, due: 0, totalDue: 0,
+    });
+    expect((await query(
+      "SELECT amount,interest_amount,interest_waived FROM oc_client_payments WHERE request_key IN ($1,$2) ORDER BY paid_on",
+      [cash.requestKey, transfer.requestKey],
+    )).rows).toEqual([
+      { amount: 2500, interest_amount: 0, interest_waived: 0 },
+      { amount: 7500, interest_amount: 0, interest_waived: 0 },
+    ]);
+    expect((await query("SELECT signed_at FROM oc_client_sales WHERE id='sale'")).rows[0]).toEqual({ signed_at: null });
+    expect((await query("SELECT sale_id FROM oc_client_agreement_acceptances")).rows).toEqual([]);
   });
 });

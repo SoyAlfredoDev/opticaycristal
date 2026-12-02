@@ -8,7 +8,7 @@ import styles from "./ClientSpace.module.css";
 export function RecordPayment({ saleId, remaining, collection }: { saleId: string; remaining: number; collection?: { date: string; amount: number } }) {
  const router=useRouter(),pending=useRef<Record<string,unknown>|null>(null),inFlight=useRef(false);
  const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[error,setError]=useState(""),[done,setDone]=useState(false),[review,setReview]=useState(false);
- const [interestInfo,setInterestInfo]=useState<{annualRate:number;due:number}|null>(null),[interestPaid,setInterestPaid]=useState("0"),[interestWaived,setInterestWaived]=useState("0"),[waiverReason,setWaiverReason]=useState("");
+ const [interestInfo,setInterestInfo]=useState<{annualRate:number;due:number;signaturePending?:boolean}|null>(null),[interestPaid,setInterestPaid]=useState("0"),[interestWaived,setInterestWaived]=useState("0"),[waiverReason,setWaiverReason]=useState("");
  async function consultInterest(){setBusy(true);setError("");try{const data=await salesAction({action:"interest",saleId,paidOn:date});setInterestInfo(data.interest);setInterestPaid(String(data.interest.due));setInterestWaived("0");setReview(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  const [amount,setAmount]=useState(collection ? String(collection.amount) : ""),[date,setDate]=useState(collection?.date ?? ""),[reference,setReference]=useState("");
  const [method, setMethod] = useState("cash");
@@ -92,6 +92,8 @@ export function RecordPayment({ saleId, remaining, collection }: { saleId: strin
      </button>
      {interestInfo && <p className={styles.small}>{interestInfo.annualRate
        ? `Mora calculada: ${clp(interestInfo.due)}. Se registra separada del capital; verifica el máximo legal al liquidar.`
+       : interestInfo.signaturePending
+       ? "La firma del compromiso está pendiente. Puedes registrar un abono a capital sin mora."
        : "Esta venta no tiene interés moratorio aplicable."}</p>}
      {Boolean(interestInfo?.annualRate) && <>
        <label className={styles.field}>Mora recibida

@@ -4,6 +4,7 @@ import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { AttachPaymentReceipt } from "@/components/clients/AttachPaymentReceipt";
 import { RecordPayment } from "@/components/clients/RecordPayment";
 import { customerAdminSession } from "@/lib/clients/admin";
+import { previewInstallmentReminders } from "@/lib/clients/installment-reminders";
 import { calendarPeriod, getPaymentCalendar, type CalendarInstallment } from "@/lib/clients/payment-calendar";
 import { clp } from "@/lib/clients/types";
 import ui from "@/components/clients/ClientSpace.module.css";
@@ -14,8 +15,11 @@ const path = "/admin/clientes/calendario-pagos";
 const weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const shortDate = (date: string) => date.split("-").reverse().join("/");
 const sumPending = (rows: CalendarInstallment[]) => rows.reduce((total, row) => total + row.pending, 0);
-const customerLink = (row: { customerId: string; saleId: string }) =>
-  `/admin/clientes/${encodeURIComponent(row.customerId)}?cobro=${encodeURIComponent(row.saleId)}#cobro`;
+function customerLink(row: { customerId: string; saleId: string }, signature = false) {
+  const params = new URLSearchParams({ cobro: row.saleId });
+  if (signature) params.set("firma", "1");
+  return `/admin/clientes/${encodeURIComponent(row.customerId)}?${params}${signature ? "#firma" : "#cobro"}`;
+}
 
 function calendarLink(month: string, day?: string | null, installment?: string) {
   const params = new URLSearchParams({ mes: month });
@@ -27,12 +31,17 @@ function calendarLink(month: string, day?: string | null, installment?: string) 
 type Props = { searchParams: Promise<{ mes?: string; dia?: string; abono?: string }> };
 
 export default async function PaymentCalendarPage({ searchParams }: Props) {
-  if (!await customerAdminSession(true)) return <AdminAccessDenied />;
+  const staff = await customerAdminSession(true);
+  if (!staff) return <AdminAccessDenied />;
   const { mes, dia, abono } = await searchParams;
   const period = calendarPeriod(mes, dia);
   let data;
+  let reminders: Awaited<ReturnType<typeof previewInstallmentReminders>> | null = null;
   try {
-    data = await getPaymentCalendar(period);
+    [data, reminders] = await Promise.all([
+      getPaymentCalendar(period),
+      staff.role === "seller" ? null : previewInstallmentReminders().catch(() => null),
+    ]);
   } catch {
     return <main className={styles.page} id="contenido-principal">
       <h1>Calendario de pagos</h1>
@@ -58,6 +67,9 @@ export default async function PaymentCalendarPage({ searchParams }: Props) {
             <Link href={customerLink(row)} className={styles.customer}>{row.customer}</Link>
             <p>{row.product}{row.control ? ` · ${row.control}` : ""}</p>
             <p>Cuota {row.number} · {shortDate(row.date)}</p>
+            {!row.signatureRecorded && <p className={styles.signature}>
+              {staff.role === "seller" ? "Firma pendiente" : <Link href={customerLink(row, true)}>Firma pendiente · Confirmar firma</Link>}
+            </p>}
           </div>
           <div className={styles.amount}>
             <strong>{clp(row.pending)}</strong>
@@ -91,6 +103,14 @@ export default async function PaymentCalendarPage({ searchParams }: Props) {
       <div><span>Vence hoy</span><strong>{clp(data.dueToday)}</strong></div>
       <div><span>Capital vencido al {shortDate(period.today)}</span><strong>{clp(data.overdueCapital)}</strong></div>
     </div>
+    {reminders && <aside className={styles.reminderStatus} aria-label="Recordatorios por correo">
+      <strong>Recordatorios por correo</strong>
+      {reminders.enabled && reminders.providerConfigured
+        ? <p>Activos el día anterior al vencimiento. Para el {shortDate(reminders.dueDate)}: {reminders.eligible} con correo verificado
+          {reminders.accepted > 0 && ` · ${reminders.accepted} aceptados por el proveedor`}
+          {reminders.review > 0 && ` · ${reminders.review} por revisar`}.</p>
+        : <p>{reminders.enabled ? "Falta configurar el proveedor de correo." : "Envío programado desactivado."}</p>}
+    </aside>}
     <section className={styles.panel} aria-labelledby="mes-calendario">
       <div className={styles.monthBar}>
         <Link href={calendarLink(period.previous)} aria-label="Mes anterior"><ArrowLeft size={19} aria-hidden="true" /></Link>

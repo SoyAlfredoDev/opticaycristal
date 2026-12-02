@@ -196,15 +196,18 @@ export async function recordSalePayment(raw: unknown, actor: string, existingTra
   if (paidOn < createdDay) throw new SaleError("El pago no puede ser anterior a la venta.");
   const installments = await db.query(`SELECT id,amount,paid,due_date::text FROM ${t("oc_client_installments")} WHERE sale_id=$1 ORDER BY number FOR UPDATE`,[saleId]);
   const contract=await getStoredCommitment(saleId,owner.user_id,db);
-  if(contract?.lateAnnualRate){
-   const signedOn=await effectiveAgreementDate(contract,saleId,sale.signed_at,db);
-   if(!signedOn)throw new SaleError("Confirma la firma presencial antes de liquidar la mora de este contrato.");
+  const signedOn=contract?.lateAnnualRate ? await effectiveAgreementDate(contract,saleId,sale.signed_at,db) : null;
+  if(contract?.lateAnnualRate && signedOn){
    const history=await db.query(`SELECT amount,paid_on::text,interest_amount,interest_waived FROM ${t("oc_client_payments")} WHERE sale_id=$1 AND reversed_at IS NULL ORDER BY paid_on,created_at,id`,[saleId]);
    if(history.rows.some(p=>p.paid_on>paidOn))throw new SaleError("La fecha no puede ser anterior al último pago registrado de este contrato.");
    const interest=calculateLateInterest(installments.rows.map(i=>({amount:Number(i.amount),dueDate:i.due_date})),history.rows.map(p=>({amount:Number(p.amount),paidOn:p.paid_on,interestAmount:Number(p.interest_amount),interestWaived:Number(p.interest_waived)})),paidOn,Math.min(contract.lateAnnualRate,contract.legalAnnualMaximum,signedOn.legalAnnualLimit),contract.lateGraceDays,signedOn.date);
    if(interestAmount+interestWaived>interest.due)throw new SaleError("La mora registrada supera el importe calculado para esa fecha.");
    if(amount===Number(sale.remaining)&&interestAmount+interestWaived!==interest.due)throw new SaleError(`Para cerrar el crédito debes pagar o condonar la mora pendiente: ${interest.due} pesos.`);
-  }else if(interestAmount||interestWaived)throw new SaleError("Esta venta no tiene una cláusula de mora aplicable.");
+  }else if(interestAmount||interestWaived){
+   throw new SaleError(contract?.lateAnnualRate
+    ? "Confirma la firma del compromiso antes de recibir o condonar mora."
+    : "Esta venta no tiene una cláusula de mora aplicable.");
+  }
   let rest = amount;
   for (const i of installments.rows) {
    const applied = Math.min(rest,Number(i.amount)-Number(i.paid));
@@ -248,6 +251,7 @@ export async function changeSaleState(raw: unknown, actor: string) {
   const sale=await lockedSale(db,id);
   if(b.action==="sign") {
    if(sale.status!=="active"||!Number(sale.credit))throw new SaleError("Esta venta no admite firma.");
+   if(b.acceptanceChecked!==true)throw new SaleError("Confirma que el cliente firmó el compromiso presencialmente.");
    const document=await getStoredCommitment(id,sale.user_id,db);
    if(document?.model){try{await recordAgreementAcceptance(db,document,b,actor);}catch(e){throw new SaleError((e as Error).message);}}
    await db.query(`UPDATE ${t("oc_client_sales")} SET signed_at=COALESCE(signed_at,now()),signed_by=COALESCE(signed_by,$2) WHERE id=$1`,[id,actor]);
