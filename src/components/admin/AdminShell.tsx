@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Bell, Calculator, ChartNoAxesCombined, ChevronRight, ClipboardList, CreditCard, FileSignature,
+  Bell, Calculator, CalendarDays, ChartNoAxesCombined, ChevronRight, ClipboardList, CreditCard, FileSignature,
   Layers, LifeBuoy, LogOut, Menu, Package, Radio, ShoppingBag, Users, X,
 } from "lucide-react";
 import { logoutAction } from "@/app/admin/actions";
@@ -18,6 +18,7 @@ const groups = [
     { href: "/admin/clientes/ventas", label: "Ventas", icon: ShoppingBag, customers: true, seller: true },
     { href: "/admin/clientes", label: "Clientes", icon: Users, customers: true, seller: true },
     { href: "/admin/clientes/simulador", label: "Simulador de crédito", icon: Calculator, customers: true, seller: true },
+    { href: "/admin/clientes/calendario-pagos", label: "Calendario de pagos", icon: CalendarDays, customers: true, seller: true },
     { href: "/admin/clientes/compromisos", label: "Compromisos", icon: FileSignature, customers: true, seller: false },
     { href: "/admin/webpay", label: "Cobros Webpay", icon: CreditCard, customers: true, seller: false },
     { href: "/admin/pedidos", label: "Pedidos web", icon: Package, customers: false, seller: false },

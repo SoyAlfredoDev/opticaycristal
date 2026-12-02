@@ -64,7 +64,7 @@ function fileKind(part: UploadPart) {
   if (!kind || (part.type && part.type !== kind)) throw new CommitmentUploadError("Solo se permiten PDF, JPG y PNG válidos.");
   return kind;
 }
-async function documentBytes(files: UploadPart[]) {
+export async function normalizeDocumentUpload(files: UploadPart[]) {
   const kinds = files.map(fileKind);
   try {
     if (kinds.includes("application/pdf")) {
@@ -119,7 +119,7 @@ export async function uploadSaleCommitment(saleId: string, scope: CommitmentScop
   const sale = await accessibleSale(saleId, scope);
   if (Number(sale.credit) <= 0 || sale.status !== "active") throw new CommitmentUploadError("La carga está disponible para ventas a crédito vigentes.", 409);
   const inputHash = hash(Buffer.from(JSON.stringify(input.files.map(f => [f.type, f.bytes.length, hash(f.bytes)]))));
-  const document = await documentBytes(input.files);
+  const document = await normalizeDocumentUpload(input.files);
   const db = await clientPool().connect();
   try {
     await db.query("BEGIN");

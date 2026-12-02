@@ -84,7 +84,7 @@ export async function saveSaleProduct(raw: unknown, actor: string) {
  });}catch(error){if(cost===null&&error&&typeof error==="object"&&"code" in error&&error.code==="23502")throw new SaleError("El catálogo todavía no admite costos variables. Falta activar esta actualización.");throw error;}
  return id;
 }
-async function transaction<T>(work: (db: PoolClient) => Promise<T>) {
+export async function transaction<T>(work: (db: PoolClient) => Promise<T>) {
  const db = await clientPool().connect();
  try { await db.query("BEGIN"); const result = await work(db); await db.query("COMMIT"); return result; }
  catch (error) { await db.query("ROLLBACK"); throw error; } finally { db.release(); }
