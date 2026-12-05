@@ -6,6 +6,7 @@ import { JsonLd } from "@/components/site/JsonLd";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { HomeHero } from "@/components/home/HomeHero";
 import { ServiceRibbon } from "@/components/home/ServiceRibbon";
+import { HomeShowcaseVideo } from "@/components/home/HomeShowcaseVideo";
 import { CollectionsSection } from "@/components/home/CollectionsSection";
 import { FrameAdvisorSection } from "@/components/home/FrameAdvisorSection";
 import { PhotoGallery } from "@/components/home/PhotoGallery";
@@ -26,6 +27,7 @@ export default function Home() {
       <main id="contenido-principal">
         <HomeHero />
         <ServiceRibbon />
+        <HomeShowcaseVideo />
         <CollectionsSection />
         <FrameAdvisorSection />
         <PhotoGallery />

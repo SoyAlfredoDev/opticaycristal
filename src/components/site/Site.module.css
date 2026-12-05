@@ -21,6 +21,13 @@
 .home :is(a, button):focus-visible { outline: 2px solid var(--wine); outline-offset: 5px; }
 .home [id] { scroll-margin-top: 88px; }
 .container { width: min(100% - 40px, 1280px); margin-inline: auto; }
+.homeShowcaseVideo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
 .button {
   min-height: 48px; display: inline-flex; align-items: center; justify-content: center;
   gap: 16px; padding: 12px 22px; border: 1px solid transparent; border-radius: 3px;
