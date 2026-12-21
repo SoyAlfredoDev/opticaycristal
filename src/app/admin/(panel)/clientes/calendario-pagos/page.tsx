@@ -4,7 +4,7 @@ import { AdminAccessDenied } from "@/components/admin/AdminAccessDenied";
 import { AttachPaymentReceipt } from "@/components/clients/AttachPaymentReceipt";
 import { RecordPayment } from "@/components/clients/RecordPayment";
 import { customerAdminSession } from "@/lib/clients/admin";
-import { previewInstallmentReminders } from "@/lib/clients/installment-reminders";
+import { lastReminderRun } from "@/lib/clients/reminder-history";
 import { calendarPeriod, getPaymentCalendar, type CalendarInstallment } from "@/lib/clients/payment-calendar";
 import { clp } from "@/lib/clients/types";
 import ui from "@/components/clients/ClientSpace.module.css";
@@ -36,11 +36,11 @@ export default async function PaymentCalendarPage({ searchParams }: Props) {
   const { mes, dia, abono } = await searchParams;
   const period = calendarPeriod(mes, dia);
   let data;
-  let reminders: Awaited<ReturnType<typeof previewInstallmentReminders>> | null = null;
+  let reminders: Awaited<ReturnType<typeof lastReminderRun>> | null = null;
   try {
     [data, reminders] = await Promise.all([
       getPaymentCalendar(period),
-      staff.role === "seller" ? null : previewInstallmentReminders().catch(() => null),
+      staff.role === "seller" ? null : lastReminderRun().catch(() => null),
     ]);
   } catch {
     return <main className={styles.page} id="contenido-principal">
@@ -103,13 +103,10 @@ export default async function PaymentCalendarPage({ searchParams }: Props) {
       <div><span>Vence hoy</span><strong>{clp(data.dueToday)}</strong></div>
       <div><span>Capital vencido al {shortDate(period.today)}</span><strong>{clp(data.overdueCapital)}</strong></div>
     </div>
-    {reminders && <aside className={styles.reminderStatus} aria-label="Recordatorios por correo">
-      <strong>Recordatorios por correo</strong>
-      {reminders.enabled && reminders.providerConfigured
-        ? <p>Activos el día anterior al vencimiento. Para el {shortDate(reminders.dueDate)}: {reminders.eligible} con correo verificado
-          {reminders.accepted > 0 && ` · ${reminders.accepted} aceptados por el proveedor`}
-          {reminders.review > 0 && ` · ${reminders.review} por revisar`}.</p>
-        : <p>{reminders.enabled ? "Falta configurar el proveedor de correo." : "Envío programado desactivado."}</p>}
+    {staff.role === "administrator" && <aside className={styles.reminderStatus} aria-label="Recordatorios por WhatsApp">
+      <strong>Recordatorios por WhatsApp</strong>
+      <p>Revisión a las 10:00 de Santiago. Consulta el historial de gestiones en la ficha de cada cliente.</p>
+      <p>{reminders ? (reminders.mode === "check" ? "Última comprobación del registro" : "Última revisión del agente") + " · " + reminders.moment : "Sin revisiones confirmadas."}</p>
     </aside>}
     <section className={styles.panel} aria-labelledby="mes-calendario">
       <div className={styles.monthBar}>

@@ -25,8 +25,8 @@ export function installmentReminderDate(now: Date) {
 }
 
 export function installmentRemindersEnabled() {
-  return process.env.NODE_ENV === "production" && (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === "production")
-    && process.env.CLIENT_INSTALLMENT_REMINDERS_ENABLED === "true";
+  // Los recordatorios de crédito se gestionan exclusivamente por WhatsApp.
+  return false;
 }
 
 function outstandingDue() {

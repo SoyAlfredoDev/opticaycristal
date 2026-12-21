@@ -92,6 +92,8 @@ describe.sequential("Recordatorios preventivos de cuotas", () => {
     vi.stubEnv("RESEND_API_KEY", "fake-test-key");
     expect(await runInstallmentReminders({ now })).toMatchObject({ disabled: true });
     vi.stubEnv("CLIENT_INSTALLMENT_REMINDERS_ENABLED", "true");
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(await runInstallmentReminders({ now })).toMatchObject({ disabled: true });
     vi.stubEnv("VERCEL_ENV", "preview");
     expect(await runInstallmentReminders({ now })).toMatchObject({ disabled: true });
     vi.stubEnv("NODE_ENV", "test");
