@@ -1,4 +1,5 @@
 import "server-only";
+import { reminderReference } from "./reminder";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { clientPool, clientTable as t } from "@/lib/clients/db";
@@ -71,8 +72,26 @@ export async function createCatalogPayment(raw: unknown, actor: string) {
         return paymentView(r);
     });
 }
+type Installment = { number: number; due: string; remaining: number };
+async function nextInstallment(db: PoolClient, saleId: string) {
+    const result = await db.query<Installment>(`
+        SELECT number, due_date::text AS due, amount-paid AS remaining FROM ${t('oc_client_installments')}
+        WHERE sale_id=$1 AND amount>paid ORDER BY number LIMIT 1
+    `, [saleId]);
+    return result.rows[0];
+}
+
+function installmentLabel(item: Installment) {
+    return `Pago de cuota ${item.number} · ${item.due}`;
+}
+
+function matchesInstallment(payment: Row, item?: Installment) {
+    if (!payment.description.startsWith('Pago de cuota ')) return true;
+    return !!item && installmentLabel(item) === payment.description && Number(item.remaining) === Number(payment.principal);
+}
+
 export async function createCreditPayment(userId: string, raw: unknown) {
-    const b = strict(raw, ['saleId', 'mode', 'requestKey']), saleId = identifier(b.saleId), key = requestKey(b.requestKey);
+    const b = strict(raw, ['saleId', 'mode', 'requestKey', 'reminder']), saleId = identifier(b.saleId), key = requestKey(b.requestKey);
     if (b.mode !== 'next' && b.mode !== 'balance')
         throw new WebpayError('INVALID_INPUT', 'Selecciona cuota o saldo total.');
     return tx(async (db) => {
@@ -80,8 +99,15 @@ export async function createCreditPayment(userId: string, raw: unknown) {
         const sale = (await db.query(`SELECT id,status FROM ${t('oc_client_sales')} WHERE id=$1 AND user_id=$2 FOR UPDATE`, [saleId, userId])).rows[0];
         if (!sale || sale.status !== 'active')
             throw new WebpayError('NOT_FOUND', 'Venta no disponible.', 404);
+        if (b.reminder !== undefined && (b.mode !== 'next' || typeof b.reminder !== 'string' || !/^[0-9a-f]{64}$/.test(b.reminder)))
+            throw new WebpayError('INVALID_INPUT', 'Aviso de cuota no válido.');
+        const next = b.mode === 'next' ? await nextInstallment(db, saleId) : null;
+        if (b.reminder && (!next || reminderReference(userId, next.due) !== b.reminder))
+            throw new WebpayError('BALANCE_CHANGED', 'Esta cuota ya no está disponible. Revisa tus cuotas.', 409);
         const previous = (await db.query<Row>(`SELECT ${fields} FROM ${t('oc_client_webpay')} WHERE user_id=$1 AND request_key=$2`, [userId, key])).rows[0];
-        const description = b.mode === 'next' ? 'Pago de próxima cuota' : 'Pago de saldo total';
+        const description = next && b.reminder
+            ? installmentLabel(next)
+            : b.mode === 'next' ? 'Pago de próxima cuota' : 'Pago de saldo total';
         if (previous) {
             if (previous.sale_id !== saleId || previous.description !== description)
                 throw new WebpayError('IDEMPOTENCY_CONFLICT', 'La solicitud ya se usó con otros datos.', 409);
@@ -91,11 +117,8 @@ export async function createCreditPayment(userId: string, raw: unknown) {
         if (pending)
             throw new WebpayError('PAYMENT_PENDING', 'Ya existe un intento de pago pendiente. Revísalo antes de iniciar otro.', 409);
         const quote = await saleInterestQuote(saleId, todayChile(), userId);
-        let principal = quote.principalDue;
-        if (b.mode === 'next') {
-            const installment = (await db.query(`SELECT amount-paid AS remaining FROM ${t('oc_client_installments')} WHERE sale_id=$1 AND amount>paid ORDER BY number LIMIT 1`, [saleId])).rows[0];
-            principal = Number(installment?.remaining || 0);
-        }
+        const principal = b.mode === 'next' ? Number(next?.remaining || 0) : quote.principalDue;
+        if (principal <= 0) throw new WebpayError('NOTHING_DUE', 'No hay saldo pendiente.');
         const interest = quote.due, amount = principal + interest;
         if (!Number.isSafeInteger(amount) || amount < 1)
             throw new WebpayError('NOTHING_DUE', 'No hay saldo pendiente.');
@@ -115,7 +138,18 @@ export async function listWebpayPayments(userId?: string) {
     const r = await clientPool().query<Row>(`SELECT ${fields} FROM ${t('oc_client_webpay')} WHERE user_id=$1 ORDER BY CASE WHEN state IN ('quoted','creating','ready','confirming','unknown','review') THEN 0 ELSE 1 END,created_at DESC LIMIT 50`, [userId]);
     return r.rows.map(paymentView);
 }
-export async function listUnpaidSales(userId: string) { return (await clientPool().query(`SELECT id,product_name AS description,remaining FROM ${t('oc_client_sales')} WHERE user_id=$1 AND status='active' AND remaining>0 ORDER BY created_at DESC LIMIT 10`, [userId])).rows; }
+export async function listUnpaidSales(userId: string) {
+    const result = await clientPool().query(`
+        SELECT s.id, s.product_name AS description, s.remaining, i.due_date::text AS due, i.amount-i.paid AS installment
+        FROM ${t('oc_client_sales')} s
+        JOIN LATERAL (
+            SELECT due_date, amount, paid FROM ${t('oc_client_installments')}
+            WHERE sale_id=s.id AND paid<amount ORDER BY number LIMIT 1
+        ) i ON true
+        WHERE s.user_id=$1 AND s.status='active' AND s.remaining>0 ORDER BY s.created_at DESC
+    `, [userId]);
+    return result.rows.map(sale => ({ ...sale, reminder: reminderReference(userId, sale.due) }));
+}
 export async function cancelUnstartedPayment(id: string, userId: string) { paymentIdentifier(id); const r = await clientPool().query(`UPDATE ${t('oc_client_webpay')} SET state='cancelled',updated_at=now() WHERE id=$1 AND user_id=$2 AND kind='credit' AND state='quoted' RETURNING id`, [id, userId]); if (!r.rowCount)
     throw new WebpayError('PAYMENT_PENDING', 'Este pago ya fue iniciado. Consulta el resultado antes de volver a pagar.', 409); return { id }; }
 export async function getWebpayPayment(id: string, userId: string) { paymentIdentifier(id); const r = (await clientPool().query<Row>(`SELECT ${fields} FROM ${t('oc_client_webpay')} WHERE id=$1 AND user_id=$2`, [id, userId])).rows[0]; if (!r)
@@ -129,8 +163,10 @@ export async function startWebpayPayment(id: string, userId: string) {
             throw new WebpayError('NOT_FOUND', 'Cobro no disponible.', 404);
         if (r.kind === 'credit') {
             const q = await saleInterestQuote(r.sale_id, todayChile(), userId);
-            const next = (await db.query(`SELECT amount-paid AS remaining FROM ${t('oc_client_installments')} WHERE sale_id=$1 AND amount>paid ORDER BY number LIMIT 1`, [r.sale_id])).rows[0];
-            const expected = r.description === 'Pago de próxima cuota' ? Number(next?.remaining || 0) : q.principalDue;
+            const next = await nextInstallment(db, r.sale_id!);
+            if (!matchesInstallment(r, next))
+                throw new WebpayError('BALANCE_CHANGED', 'La cuota cambió. Revisa tus pagos antes de continuar.', 409);
+            const expected = r.description === 'Pago de saldo total' ? q.principalDue : Number(next?.remaining || 0);
             if (expected !== Number(r.principal) || q.due !== Number(r.interest))
                 throw new WebpayError('BALANCE_CHANGED', 'El saldo cambió. Solicita a la óptica revisar este intento antes de pagar.', 409);
         }
@@ -153,6 +189,16 @@ export async function startWebpayPayment(id: string, userId: string) {
         throw new WebpayError('PROVIDER_UNAVAILABLE', 'No pudimos confirmar el inicio del pago. No vuelvas a pagar hasta que la óptica revise el intento.', 503);
     }
 }
+// On timeout Webpay sends only the order and session. Never commit on this path.
+export async function checkExpiredCheckout(order: string, session: string) {
+    const result = await clientPool().query<{ token_enc: string | null }>(`
+        SELECT token_enc FROM ${t('oc_client_webpay')} WHERE buy_order=$1 AND session_id=$2
+    `, [order, session]);
+    const encrypted = result.rows[0]?.token_enc;
+    if (!encrypted) throw new WebpayError('NOT_FOUND', 'Retorno no reconocido.', 404);
+    return returnWebpayPayment(revealClientValue(encrypted, 'webpay-token'), true);
+}
+
 export async function returnWebpayPayment(token: string, aborted = false) {
     validWebpayToken(token);
     webpayConfiguration();
@@ -208,6 +254,8 @@ export async function returnWebpayPayment(token: string, aborted = false) {
         if (row.kind === 'credit') {
             await db.query('SAVEPOINT webpay_ledger');
             try {
+                if (row.description.startsWith('Pago de cuota ') && !matchesInstallment(row, await nextInstallment(db, row.sale_id!)))
+                    throw new SaleError('La cuota cambió durante el pago.');
                 paymentId = await recordSalePayment({ saleId: row.sale_id, requestKey: row.id, amount: Number(row.principal), interestAmount: Number(row.interest), paidOn: todayChile(), reference: 'Webpay Plus ' + row.buy_order }, 'webpay-plus', db);
             }
             catch (error) {

@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server';
 import { parseProviderReturn } from '@/lib/webpay/http';
-import { returnWebpayPayment } from '@/lib/webpay/store';
+import { checkExpiredCheckout, returnWebpayPayment } from '@/lib/webpay/store';
 import { webpayConfiguration } from '@/lib/webpay/sdk';
 export const runtime = 'nodejs';
 export const maxDuration = 30;
 async function handle(request: Request) {
     try {
-        const config = webpayConfiguration(), { token, aborted } = await parseProviderReturn(request);
-        const id = await returnWebpayPayment(token, aborted);
+        const config = webpayConfiguration();
+        const result = await parseProviderReturn(request);
+        const id = result.order !== undefined
+            ? await checkExpiredCheckout(result.order, result.session)
+            : await returnWebpayPayment(result.token, result.aborted);
         const response = NextResponse.redirect(new URL('/mi-cuenta/pagos?resultado=' + encodeURIComponent(id), config.origin), 303);
         response.headers.set('Cache-Control', 'private, no-store');
         response.headers.set('Referrer-Policy', 'no-referrer');

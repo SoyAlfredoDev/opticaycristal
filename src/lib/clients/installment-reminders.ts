@@ -1,4 +1,7 @@
 import "server-only";
+import { webpayAvailable } from "@/lib/webpay/sdk";
+import { reminderReference } from "@/lib/webpay/reminder";
+import { emailLogoHtml } from "@/lib/mail/templates";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { clientPool, clientTable } from "./db";
@@ -48,13 +51,25 @@ export async function previewInstallmentReminders(now = new Date()) {
 }
 
 function email(to: string, customerId: string, dueDate: string): EnvioCorreo {
-  const link = new URL("/mi-cuenta/cuotas", process.env.CLIENT_APP_URL || "https://opticaycristal.cl").toString();
+  const enabled = webpayAvailable();
+  const url = new URL(enabled ? "/mi-cuenta/ingresar" : "/mi-cuenta/cuotas", process.env.CLIENT_APP_URL || "https://opticaycristal.cl");
+  if (enabled) url.searchParams.set("cuota", reminderReference(customerId, dueDate));
+  const link = url.toString();
+  const action = "Pagar mi cuota con Webpay";
+  const html = enabled ? `
+    <div lang="es" style="max-width:540px;margin:auto;padding:24px;font:16px/1.5 Arial,sans-serif;color:#301320">
+      ${emailLogoHtml()}
+      <h2>Tu próxima cuota vence mañana</h2>
+      <p>Ingresa a tu cuenta para revisar el monto y confirmar el pago con Transbank.</p>
+      <p><a href="${link}" style="display:inline-block;background:#681d32;color:#fff;border-radius:8px;padding:14px 22px;font-weight:bold;text-decoration:none">${action}</a></p>
+      <p>Si ya pagaste, puedes responder a este correo para consultar a nuestro equipo.</p>
+    </div>` : "";
   return {
     to,
     subject: "Tienes un aviso en Mi cuenta · Óptica & Cristal",
-    text: `Hola. Tienes una novedad en Mi cuenta.\n\nTu próxima cuota vence mañana. Entra para consultar el estado y las opciones de pago.\n\n${link}\n\nSi ya realizaste el pago, puedes consultar a nuestro equipo respondiendo este correo.\n\nÓptica & Cristal`,
-    html: "",
-    textOnly: true,
+    text: `Hola. Tienes una novedad en Mi cuenta.\n\nTu próxima cuota vence mañana. Entra para consultar el estado y las opciones de pago.\n\n${enabled ? action + ": " : ""}${link}\n\nSi ya realizaste el pago, puedes consultar a nuestro equipo respondiendo este correo.\n\nÓptica & Cristal`,
+    html,
+    textOnly: !enabled,
     replyTo: CONTACTO_EMAIL,
     idempotencyKey: `installment-reminder/${clientFingerprint(customerId, "installment-reminder-customer")}/${dueDate}`,
     tags: [{ name: "category", value: "installment-reminder" }],

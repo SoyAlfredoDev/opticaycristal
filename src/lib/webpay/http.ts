@@ -41,8 +41,14 @@ export async function parseProviderReturn(request: Request) {
     }
     const token = params.get('token_ws'), aborted = params.get('TBK_TOKEN');
     // Mixed returns are recovery/status-only; never authorize a cancellation.
-    if (!token && !aborted)
+    if (!params.has('token_ws') && !params.has('TBK_TOKEN')) {
+        const order = params.get('TBK_ORDEN_COMPRA');
+        const session = params.get('TBK_ID_SESION');
+        if (order && session && /^OC[a-f0-9]{24}$/.test(order) && /^[a-f0-9-]{36}$/.test(session))
+            return { order, session, aborted: true };
         throw new WebpayError('INVALID_RETURN', 'El resultado necesita revisión; no pagues nuevamente.');
+    }
+    if (!token && !aborted) throw new WebpayError('INVALID_RETURN', 'Retorno vacío.');
     if (token && aborted && token !== aborted)
         throw new WebpayError('INVALID_RETURN', 'Retorno ambiguo; requiere revisión.');
     return { token: aborted || token!, aborted: !!aborted };

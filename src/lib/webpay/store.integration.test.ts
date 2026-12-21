@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({ pool: null as unknown, create: vi.fn(), status
 vi.mock('@/lib/clients/db', () => ({ clientPool: () => state.pool, clientTable: (name: string) => `"${name}"` }));
 vi.mock('./sdk', async (importOriginal) => ({ ...await importOriginal<typeof import('./sdk')>(), webpaySdk: () => ({ create: state.create, status: state.status, commit: state.commit }) }));
 import { protectClientValue, clientFingerprint } from '@/lib/clients/privacy';
-import { createCatalogPayment, createCreditPayment, startWebpayPayment, returnWebpayPayment, getWebpayPayment, cancelUnstartedPayment, reconcileWebpayPayment } from './store';
+import { checkExpiredCheckout, listUnpaidSales, createCatalogPayment, createCreditPayment, startWebpayPayment, returnWebpayPayment, getWebpayPayment, cancelUnstartedPayment, reconcileWebpayPayment } from './store';
 import { products } from '@/components/optica/catalog';
 import { createSale, parseSale, saveSaleProduct, recordSalePayment, todayChile } from '@/lib/clients/sales';
 const db = new PGlite();
@@ -34,6 +34,44 @@ afterAll(async () => { await db.close(); vi.unstubAllEnvs(); });
 async function fixture() { const userId = randomUUID(); await db.query(`INSERT INTO oc_client_user(id,name,email,"firstName","lastName","rutCipher","rutHash","whatsappCipher","emailVerified",category) VALUES($1,'Sintético',$2,'Cliente','Prueba',$4,$3,$5,true,'start')`, [userId, userId + '@example.invalid', userId, protectClientValue('123456785', 'rut'), protectClientValue('+56911112222', 'whatsapp')]); const saleId = await createSale(parseSale({ customerId: userId, productId, quantity: 1, total: 75000, credit: 22500, installmentCount: 1, firstDueDate: '2030-01-31', identityChecked: true, depositReceived: true, conditionsReviewed: true, pricingPolicy: 'category', requestKey: randomUUID() }), 'test'); return { userId, saleId }; }
 describe.sequential('Webpay con PostgreSQL aislado y SDK simulado', () => {
     it('calcula deuda en servidor, es idempotente y bloquea intentos paralelos', async () => { const f = await fixture(), input = { saleId: f.saleId, mode: 'next', requestKey: randomUUID() }; const p = await createCreditPayment(f.userId, input); expect(p).toMatchObject({ amount: 22500, principal: 22500, interest: 0, state: 'quoted' }); expect((await createCreditPayment(f.userId, input)).id).toBe(p.id); await expect(createCreditPayment(f.userId, { ...input, requestKey: randomUUID() })).rejects.toThrow('pendiente'); await expect(createCreditPayment(f.userId, { ...input, amount: 1 })).rejects.toThrow('válidos'); });
+    it('el aviso cobra solo la cuota indicada y rechaza otro cliente o una cuota reemplazada', async () => {
+        const { userId, saleId } = await fixture();
+        const [sale] = await listUnpaidSales(userId);
+        expect(sale.due).toBe('2030-01-31');
+        const input = { saleId, mode: 'next', reminder: sale.reminder, requestKey: randomUUID() };
+        await expect(createCreditPayment('other', input)).rejects.toThrow();
+        await expect(createCreditPayment(userId, { ...input, reminder: '0'.repeat(64) })).rejects.toThrow();
+        const payment = await createCreditPayment(userId, input);
+        expect(payment.principal).toBe(22500);
+        await db.query("UPDATE oc_client_installments SET due_date='2030-02-28' WHERE sale_id=$1", [saleId]);
+        await expect(startWebpayPayment(payment.id, userId)).rejects.toMatchObject({ code: 'BALANCE_CHANGED' });
+        await cancelUnstartedPayment(payment.id, userId);
+        await expect(createCreditPayment(userId, { ...input, requestKey: randomUUID() })).rejects.toMatchObject({ code: 'BALANCE_CHANGED' });
+    });
+    it('consulta el timeout por orden y sesión sin confirmar ni acreditar el pago', async () => {
+        const { userId, saleId } = await fixture();
+        const [sale] = await listUnpaidSales(userId);
+        const payment = await createCreditPayment(userId, { saleId, mode: 'next', reminder: sale.reminder, requestKey: randomUUID() });
+        const checkout = await startWebpayPayment(payment.id, userId);
+        const details = JSON.parse(tokens.get(checkout.token)!);
+        const before = state.commit.mock.calls.length;
+        await expect(checkExpiredCheckout(details.buy_order, randomUUID())).rejects.toThrow();
+        state.status.mockResolvedValueOnce({ ...details, status: 'FAILED', response_code: -1 });
+        expect(await checkExpiredCheckout(details.buy_order, details.session_id)).toBe(payment.id);
+        expect(state.commit.mock.calls.length).toBe(before);
+        expect((await getWebpayPayment(payment.id, userId)).state).toBe('cancelled');
+        expect((await listUnpaidSales(userId))[0].remaining).toBe(22500);
+    });
+    it('acredita la cuota del aviso una sola vez al recibir autorización', async () => {
+        const { userId, saleId } = await fixture();
+        const [sale] = await listUnpaidSales(userId);
+        const payment = await createCreditPayment(userId, { saleId, mode: 'next', reminder: sale.reminder, requestKey: randomUUID() });
+        const checkout = await startWebpayPayment(payment.id, userId);
+        await returnWebpayPayment(checkout.token);
+        await returnWebpayPayment(checkout.token);
+        expect((await getWebpayPayment(payment.id, userId)).state).toBe('paid');
+        expect(await listUnpaidSales(userId)).toEqual([]);
+    });
     it('no permite ver o pagar deudas ajenas', async () => { const f = await fixture(), p = await createCreditPayment(f.userId, { saleId: f.saleId, mode: 'balance', requestKey: randomUUID() }); await expect(getWebpayPayment(p.id, 'other')).rejects.toThrow(); await expect(startWebpayPayment(p.id, 'other')).rejects.toThrow(); await expect(createCreditPayment('other', { saleId: f.saleId, mode: 'next', requestKey: randomUUID() })).rejects.toThrow(); });
     it('autoriza y registra un solo pago; retorno repetido no duplica', async () => { const f = await fixture(), p = await createCreditPayment(f.userId, { saleId: f.saleId, mode: 'next', requestKey: randomUUID() }), checkout = await startWebpayPayment(p.id, f.userId); expect((await startWebpayPayment(p.id, f.userId)).token).toBe(checkout.token); const stored = (await db.query<{
         token_enc: string;

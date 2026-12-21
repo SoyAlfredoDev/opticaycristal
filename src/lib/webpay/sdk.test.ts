@@ -20,6 +20,13 @@ describe('Webpay: ambiente y respuestas estrictas', () => {
         expect(() => validateAuthorization({ ...r, ...change }, e)).toThrow(); });
 });
 describe('Retorno Webpay', () => {
+    it('reconoce el retorno de espera agotada solo si vienen ambos identificadores', async () => {
+        const order = 'OC' + 'a'.repeat(24);
+        const session = crypto.randomUUID();
+        const url = 'https://example.com?TBK_ORDEN_COMPRA=' + order;
+        await expect(parseProviderReturn(new Request(url))).rejects.toThrow();
+        expect(await parseProviderReturn(new Request(url + '&TBK_ID_SESION=' + session))).toEqual({ order, session, aborted: true });
+    });
     it('acepta GET y POST sin sesión del navegador', async () => { expect(await parseProviderReturn(new Request('https://example.com?token_ws=' + token))).toEqual({ token, aborted: false }); expect(await parseProviderReturn(new Request('https://example.com', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'TBK_TOKEN=' + token }))).toEqual({ token, aborted: true }); });
     it('rechaza parámetros duplicados, arbitrarios y retornos ambiguos', async () => { for (const query of ['token_ws=a&token_ws=b', 'token_ws=a&other=b', 'token_ws=a&TBK_TOKEN=b', ''])
         await expect(parseProviderReturn(new Request('https://example.com?' + query))).rejects.toThrow(); });

@@ -119,6 +119,22 @@ describe.sequential("Recordatorios preventivos de cuotas", () => {
     expect(await jobs()).toMatchObject([{ customer_id: "include", state: "accepted", attempts: 1, provider_id: accepted.id }]);
   });
 
+  it("ofrece Webpay con acceso autenticado y sin datos personales ni montos en el enlace", async () => {
+    vi.stubEnv("WEBPAY_ENABLED", "true");
+    vi.stubEnv("WEBPAY_ENVIRONMENT", "integration");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    await customer("payable");
+    const send = transport();
+    await runInstallmentReminders({ now, transport: send });
+    const message = send.mock.calls[0][0];
+    expect(message.textOnly).toBe(false);
+    expect(message.html).toContain("Pagar mi cuota con Webpay");
+    const link = message.html.match(/href="([^"]+)"/)?.[1];
+    expect(link).toMatch(/\/mi-cuenta\/ingresar\?cuota=[a-f0-9]{64}$/);
+    expect(message.text).toContain(link);
+    expect(message.html).not.toMatch(/payable|12[. ]?000|token_ws/);
+  });
+
   it("respeta el horario local y no recupera avisos fuera de su fecha", async () => {
     const send = transport();
     await customer("verified");

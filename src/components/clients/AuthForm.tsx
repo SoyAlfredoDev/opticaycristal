@@ -13,7 +13,7 @@ import { AuthBenefits } from "./AuthBenefits";
 import { RegistrationWelcome } from "./RegistrationWelcome";
 import type { RegistrationWelcome as WelcomeDetails } from "@/lib/clients/types";
 export type AuthMode = "register" | "login" | "forgot" | "reset";
-export function AuthForm({ mode, token, supportTicketId, openAdvisor, referralCode }: { mode: AuthMode; token?: string; supportTicketId?:string; openAdvisor?: boolean; referralCode?: string }) {
+export function AuthForm({ mode, token, supportTicketId, openAdvisor, referralCode, paymentReminder }: { paymentReminder?: string; mode: AuthMode; token?: string; supportTicketId?:string; openAdvisor?: boolean; referralCode?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false), [showPassword, setShowPassword] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -31,6 +31,11 @@ export function AuthForm({ mode, token, supportTicketId, openAdvisor, referralCo
       const response = await fetch(endpoint, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => null);
       if (!response.ok) { setError(response.status === 429 ? "Demasiados intentos. Espera antes de volver a intentar." : mode === "login" ? (response.status === 401 ? "Correo o contraseña incorrectos. Si lo necesitas, recupera tu acceso." : "No pudimos iniciar sesión en este momento. Recarga la página e inténtalo nuevamente.") : registration ? data?.error || "No pudimos completar el registro." : mode === "reset" ? "Este enlace no es válido o ya venció. Solicita otro." : "No pudimos procesar la solicitud. Inténtalo más tarde."); return; }
+      if (mode === "login" && paymentReminder) {
+        router.replace(`/mi-cuenta/pagos?cuota=${encodeURIComponent(paymentReminder)}`);
+        router.refresh();
+        return;
+      }
       if (mode === "login") { router.replace(openAdvisor ? "/mi-cuenta/asesor-de-monturas" : requestedSupportTicket(supportTicketId)?`/mi-cuenta/soporte?ticket=${requestedSupportTicket(supportTicketId)}`:"/mi-cuenta");router.refresh(); }
       else if (registration && openAdvisor) {
         const login = await fetch("/api/clientes/auth/sign-in/email", {
