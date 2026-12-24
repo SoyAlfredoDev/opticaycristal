@@ -1,3 +1,4 @@
+import { scheduleConversion } from "@/lib/marketing/server";
 import { NextResponse } from "next/server";
 import { allowAttempt, clientIp, getSession } from "@/lib/auth";
 import { parseOrderBody } from "@/lib/orders/parse";
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   try {
     const order = await createOrder({ ...parsed.data, id: crypto.randomUUID(), createdAt: new Date().toISOString() });
+    scheduleConversion(request.headers, "Lead", order.id);
     return NextResponse.json({ ok: true, id: order.id }, { status: 201 });
   } catch (error) { console.error("No se pudo registrar el pedido", error); return NextResponse.json({ error: "No pudimos registrar el pedido. Inténtalo más tarde." }, { status: 503 }); }
 }

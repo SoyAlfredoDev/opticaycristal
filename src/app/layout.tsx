@@ -4,6 +4,8 @@ import { JornadaModalProvider } from "@/components/forms/JornadaModalProvider";
 import { JsonLd } from "@/components/site/JsonLd";
 import { pageMetadata, seoPages, SITE_NAME, SITE_URL } from "@/lib/seo";
 import { siteJsonLd } from "@/lib/structured-data";
+import { pixelId } from "@/lib/marketing/server";
+import { Measurement } from "@/components/marketing/Measurement";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -61,6 +63,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const id = pixelId();
   return (
     <html lang="es" className="scroll-smooth" data-scroll-behavior="smooth">
       <body
@@ -73,6 +76,7 @@ export default function RootLayout({
           Saltar al contenido
         </a>
         <JsonLd data={siteJsonLd()} />
+        {id && <Measurement id={id} />}
         <JornadaModalProvider>{children}</JornadaModalProvider>
       </body>
     </html>

@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@/lib/marketing/browser";
 import Image from "next/image";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
@@ -40,14 +41,16 @@ export function CartExperience({ category, onCategoryChange }: { category: Categ
   useEffect(() => { if (ready) localStorage.setItem(STORAGE_KEY, JSON.stringify(cart)); }, [cart, ready]);
 
   const add = useCallback((product: Product) => {
+    if ((cart.find(item => item.productId === product.id)?.quantity ?? 0) < 10) track("AddToCart");
     setSuccess(false); setError("");
     setCart((items) => {
       const current = items.find((entry) => entry.productId === product.id);
       return current ? items.map((entry) => entry.productId === product.id ? { ...entry, quantity: Math.min(10, entry.quantity + 1) } : entry) : [...items, { productId: product.id, quantity: 1 }];
     });
-  }, []);
+  }, [cart]);
 
   function update(id: string, delta: number) {
+    if (delta > 0 && cart.some(item => item.productId === id && item.quantity < 10)) track("AddToCart");
     setCart((items) => items.flatMap((entry) => entry.productId !== id ? [entry] : entry.quantity + delta < 1 ? [] : [{ ...entry, quantity: Math.min(10, entry.quantity + delta) }]));
   }
 
@@ -59,15 +62,16 @@ export function CartExperience({ category, onCategoryChange }: { category: Categ
     submitLock.current = true; setPending(true); setError("");
     try {
       const response = await fetch("/api/pedidos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: cart, customer: { name: data.get("name"), email: data.get("email"), phone: data.get("phone"), comuna: data.get("comuna"), address: data.get("address"), comments: data.get("comments"), consent: data.get("consent") === "on" } }) });
-      const body = await response.json() as { error?: string };
+      const body = await response.json() as { error?: string; id?: string };
       if (!response.ok) { setError(body.error ?? "No pudimos enviar tu solicitud."); return; }
+      if (response.status === 201 && body.id) track("Lead", body.id);
       setCart([]); form.reset(); setSuccess(true);
     } catch { setError("No hay conexión con el servidor. Inténtalo de nuevo."); }
     finally { setPending(false); submitLock.current = false; }
   }
 
   return <>
-    <div className={`${styles.cartBar} ${editorial.catalogHeading}`}><div><h2 id="collection-title">Explora nuestra colección</h2><p>Agrega tus favoritos y envíanos tu solicitud de compra.</p></div><button type="button" className={`${site.button} ${site.primary}`} onClick={() => setOpen(true)} disabled={!ready}><ShoppingBag size={17} aria-hidden="true" /> Carro ({quantity})</button></div>
+    <div className={`${styles.cartBar} ${editorial.catalogHeading}`}><div><h2 id="collection-title">Explora nuestra colección</h2><p>Agrega tus favoritos y envíanos tu solicitud de compra.</p></div><button type="button" className={`${site.button} ${site.primary}`} onClick={() => { setOpen(true); track("ViewCart"); }} disabled={!ready}><ShoppingBag size={17} aria-hidden="true" /> Carro ({quantity})</button></div>
     <ProductCatalog onAddToCart={add} cartReady={ready} category={category} onCategoryChange={onCategoryChange} />
     <SiteDialog open={open} onClose={() => setOpen(false)} titleId={dialogTitle} className={styles.cartDialog}>
       <div className={styles.cartContent}>

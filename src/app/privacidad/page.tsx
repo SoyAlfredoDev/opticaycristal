@@ -42,7 +42,7 @@ export default function PrivacidadPage() {
             Política de Privacidad
           </h1>
           <p className="mb-10 text-sm text-text-secondary">
-            Última actualización: octubre de 2026
+            Última actualización: diciembre de 2026
           </p>
 
           <div className="space-y-8 text-base leading-relaxed text-text-secondary">
@@ -106,6 +106,29 @@ export default function PrivacidadPage() {
                   contacto@opticaycristal.cl
                 </a>
                 . Responderemos dentro de los plazos legales.
+              </p>
+            </section>
+            <section className="space-y-3" id="medicion">
+              <h2 className="text-lg font-bold text-brand-dark">7. Medición opcional de anuncios</h2>
+              <p>
+                Solo si aceptas la medición, usamos el píxel de Meta y su API de conversiones
+                para relacionar visitas, interacciones con el catálogo, registros y solicitudes con
+                nuestros anuncios. Meta puede recibir la dirección IP, el navegador, la página pública,
+                la hora del evento e identificadores de navegador y clic publicitario. Puede tratar
+                estos datos fuera de Chile. No enviamos el contenido de tus formularios, búsquedas,
+                recetas, datos de crédito ni actividad del portal privado a Meta.
+              </p>
+              <p>
+                La óptica puede registrar internamente el identificador de campaña y las fechas de
+                creación de la cuenta, verificación del correo, primer ingreso y primera consulta de
+                beneficios. Estos datos se eliminan al borrar la cuenta. El interés en los beneficios
+                públicos se contabiliza de forma agregada.
+              </p>
+              <p>
+                Guardamos tu elección en este navegador durante 180 días y los identificadores de
+                medición hasta 90 días, renovables con la actividad. Puedes desactivar la medición
+                aquí para detener futuros envíos y borrar esas cookies. Rechazarla no afecta el uso
+                del sitio ni tu registro. Esta elección es independiente de los mensajes promocionales.
               </p>
             </section>
           </div>

@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { notifyStep } from "@/lib/marketing/browser";
 import { X } from "lucide-react";
 import type { CustomerProfile } from "@/lib/clients/types";
 import { CustomerCategories } from "./CustomerCategories";
@@ -15,7 +16,7 @@ export function CategoryModalProvider({tiers,currentCategory,children}:{tiers:Cu
   if(!open){if(element?.open)element.close();return;}
   const previous=document.body.style.overflow;
   document.body.style.overflow="hidden";
-  if(!element?.open)element?.showModal();
+  if(element && !element.open){element.showModal();notifyStep("BenefitsViewed");}
   return ()=>{document.body.style.overflow=previous;};
  },[open]);
  function close(){setOpen(false);if(requested){const query=new URLSearchParams(search.toString());query.delete("categorias");router.replace(`${path}${query.size?`?${query}`:""}`,{scroll:false});}}

@@ -1,4 +1,5 @@
 "use client";
+import { track } from "@/lib/marketing/browser";
 import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import { Search } from "lucide-react";
@@ -26,6 +27,15 @@ export function ProductCatalog({ onAddToCart, cartReady, category: selectedCateg
     update(); desktop.addEventListener("change", update);
     return () => desktop.removeEventListener("change", update);
   }, []);
+  function showProduct(product: Product) {
+    setSelected(product);
+    track("ViewContent");
+  }
+  useEffect(() => {
+    if (!filters.search.trim()) return;
+    const timer = window.setTimeout(() => track("Search"), 800);
+    return () => window.clearTimeout(timer);
+  }, [filters.search]);
   const visible = filterProducts({ ...filters, category: selectedCategory });
   function clearFilters() { setFilters(initialFilters); onCategoryChange("todos"); }
   function toggle(key: "shapes" | "materials" | "colors", value: string) {
@@ -49,10 +59,10 @@ export function ProductCatalog({ onAddToCart, cartReady, category: selectedCateg
         </label>)}</fieldset>)}</div><button type="button" className={`${styles.clearButton} ${editorial.clearButton}`} onClick={clearFilters}>Limpiar filtros</button></details>
       <div><p role="status" className={styles.resultsCount}>{visible.length} {visible.length === 1 ? "propuesta" : "propuestas"} para explorar</p>
         {visible.length ? <div className={`${styles.productGrid} ${editorial.productGrid}`}>{visible.map((product) => <article key={product.id} className={`${styles.product} ${editorial.product}`}>
-          <DepthMedia><button type="button" className={`${styles.productImage} ${product.cutout ? styles.productCutout : ""}`} onClick={() => setSelected(product)} aria-label={`Ver ${product.title.toLowerCase()}`}>
+          <DepthMedia><button type="button" className={`${styles.productImage} ${product.cutout ? styles.productCutout : ""}`} onClick={() => showProduct(product)} aria-label={`Ver ${product.title.toLowerCase()}`}>
             <Image src={product.image} alt={product.alt} fill sizes="(min-width: 900px) 28vw, 45vw" quality={90} />
           </button></DepthMedia>
-          <div className={`${styles.productInfo} ${editorial.productInfo}`}><h2>{product.title}</h2><p>Consulta opciones y precio</p><button type="button" className={`${site.button} ${site.primary}`} onClick={() => onAddToCart(product)} disabled={!cartReady} aria-label={`Agregar ${product.title} al carro`}>Agregar al carro</button><button type="button" className={styles.viewProductButton} onClick={() => setSelected(product)} aria-label={`Ver producto: ${product.title}`}>Ver producto</button></div>
+          <div className={`${styles.productInfo} ${editorial.productInfo}`}><h2>{product.title}</h2><p>Consulta opciones y precio</p><button type="button" className={`${site.button} ${site.primary}`} onClick={() => onAddToCart(product)} disabled={!cartReady} aria-label={`Agregar ${product.title} al carro`}>Agregar al carro</button><button type="button" className={styles.viewProductButton} onClick={() => showProduct(product)} aria-label={`Ver producto: ${product.title}`}>Ver producto</button></div>
         </article>)}</div> : <div className={styles.empty}><h3>No encontramos coincidencias</h3><p>Prueba otra búsqueda o elimina los filtros.</p><button type="button" className={`${styles.clearButton} ${editorial.clearButton}`} onClick={clearFilters}>Ver todas las propuestas</button></div>}
       </div>
     </div>

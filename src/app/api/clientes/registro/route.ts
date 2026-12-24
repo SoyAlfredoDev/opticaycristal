@@ -1,3 +1,4 @@
+import { signupRequest } from "@/lib/marketing/journey";
 import { hashPassword } from "better-auth/crypto";
 import { registrationExists, registrationWelcome } from "@/lib/clients/registration";
 import { findReferrer } from "@/lib/clients/referrals";
@@ -19,12 +20,12 @@ export async function POST(request: Request) {
     const referredBy = data.referralCode ? await findReferrer(data.referralCode) : null;
     if (data.referralCode && !referredBy) return privateJson({ error: "El código de referido no existe. Revísalo o deja el campo vacío." }, 400);
     if (await registrationExists(data.email, rutHash)) { await hashPassword(data.password); return await neutral(); }
-    const response = await clientAuth().api.signUpEmail({ body: {
+    const response = await signupRequest.run(request.headers, () => clientAuth().api.signUpEmail({ body: {
       name: `${data.firstName} ${data.lastName}`, email: data.email, password: data.password,
       firstName: data.firstName, lastName: data.lastName, rutCipher: protectClientValue(data.rut, "rut"), rutHash, whatsappCipher: protectClientValue(data.whatsapp, "whatsapp"),
       ...(referredBy ? { referredBy } : {}),
       callbackURL: "/mi-cuenta/perfil?correo=verificado",
-    }, asResponse: true });
+    }, asResponse: true }));
     if (!response.ok) {
       const result = await response.json().catch(() => null) as { code?: string } | null;
       if (result?.code !== "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" && result?.code !== "USER_ALREADY_EXISTS" && !await registrationExists(data.email,rutHash)) throw new Error("Registration unavailable");

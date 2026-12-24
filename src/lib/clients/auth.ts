@@ -1,5 +1,6 @@
 import "server-only";
 import { queueAfterTransactionHook } from "@better-auth/core/context";
+import { onCustomerCreated, recordStep } from "@/lib/marketing/journey";
 import { betterAuth } from "better-auth";
 import type { Pool } from "pg";
 import { PostgresDialect } from "kysely";
@@ -23,6 +24,12 @@ export function createClientAuth(database: Pool, sendMail: (message: ClientMail)
   }
   return betterAuth({
     appName: "Óptica & Cristal", logger: { disabled: true }, secret, baseURL, basePath: "/api/clientes/auth", database: { dialect: new PostgresDialect({ pool: database }), type: "postgres", schemaName: clientSchema(), transaction: true },
+    databaseHooks: {
+      user: { create: { after: onCustomerCreated } },
+      session: { create: { after: async (session, ctx) => {
+        if (ctx?.path === "/sign-in/email") recordStep("FirstLogin", ctx.request?.headers, session.userId);
+      } } },
+    },
     trustedOrigins: [new URL(baseURL).origin],
     advanced: { cookiePrefix: "oc_customer", useSecureCookies: process.env.NODE_ENV === "production", defaultCookieAttributes: { httpOnly: true, sameSite: "lax" } },
     user: { modelName: "oc_client_user", additionalFields: {
@@ -41,6 +48,7 @@ export function createClientAuth(database: Pool, sendMail: (message: ClientMail)
       sendResetPassword: async ({ user, url }) => sendCurrentUserMail(user,url,"reset"),
     },
     emailVerification: { sendOnSignUp: true, autoSignInAfterVerification: false, expiresIn: CUSTOMER_EMAIL_VERIFICATION_SECONDS,
+      afterEmailVerification: async (user, request) => recordStep("EmailVerified", request?.headers, user.id),
       sendVerificationEmail: async ({ user, url }) => sendCurrentUserMail(user,url,"verify"),
     },
     rateLimit: { enabled: true, storage: "database", modelName: "oc_client_auth_rate_limit", window: 60, max: 30,
